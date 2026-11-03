@@ -3,9 +3,9 @@ import { SessionStore } from './type.js';
 import { createToken, hashToken } from './utils.js';
 import { SessionStatus } from './status.js';
 import { isWithinReuseGrace, isTokenExpired } from './helpers/session.js';
-import { TokenAlreadyConsumedError } from './errors.js';
+import { TokenAlreadyConsumedError, SessionRevokedError, TokenExpiredError } from './errors.js';
 
-interface SessionForgeParams {
+interface SessionTetherParams {
   readonly store: SessionStore;
   readonly expiryTTL: number;
   readonly reuseGraceTTL?: number;
@@ -29,12 +29,12 @@ type ValidationResult =
 
 type TokenCheckResult = ValidationResult | { status: SessionStatus.GRACE, userId: UUID, familyId: string };
 
-export class SessionForge {
+export class SessionTether {
   readonly store: SessionStore;
   readonly expiryTTL: number;
   readonly reuseGraceTTL: number;
 
-  constructor({ store, expiryTTL, reuseGraceTTL = DEFAULT_REUSE_GRACE_TTL }: SessionForgeParams) {
+  constructor({ store, expiryTTL, reuseGraceTTL = DEFAULT_REUSE_GRACE_TTL }: SessionTetherParams) {
     if (!Number.isSafeInteger(reuseGraceTTL) || reuseGraceTTL < 0) {
       throw new RangeError('reuseGraceTTL must be a non-negative integer in milliseconds.');
     }
@@ -118,6 +118,8 @@ export class SessionForge {
         consumedAt: now
       });
     } catch (error) {
+      if (error instanceof SessionRevokedError) return { status: SessionStatus.REVOKED };
+      if (error instanceof TokenExpiredError) return { status: SessionStatus.EXPIRED };
       if (!(error instanceof TokenAlreadyConsumedError)) throw error;
       const current = await this.checkRefreshToken(refreshToken);
       if (current.status === SessionStatus.GRACE) {

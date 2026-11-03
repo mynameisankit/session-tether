@@ -6,7 +6,7 @@ The included adapter implements `SessionStore` using Knex and SQLite.
 
 ```ts
 import knex from 'knex';
-import { SQLiteSessionStore, createSQLiteSessionTables } from 'session-forge/sqlite';
+import { SQLiteSessionStore, createSQLiteSessionTables } from 'session-tether/sqlite';
 
 const db = knex({
   client: 'sqlite3',
@@ -54,6 +54,6 @@ Cleanup deletes eligible token rows and their family rows in a transaction, batc
 
 ## Concurrency boundary
 
-Session creation inserts the family and token separately. Rotation conditionally consumes an unconsumed predecessor, reads its family, and inserts its replacement in one transaction, rolling back consumption if insertion fails. It uses SQLite's default isolation; SQLite does not support selecting `read committed` through Knex. The conditional update prevents duplicate successors through this operation. Expiration and family revocation checks still precede the transaction. Connection pool size does not establish a core-level concurrency guarantee. Review [token lifecycle](./token-lifecycle#concurrent-requests) before using rotation in concurrent workloads.
+Session creation inserts the family and initial token in one transaction; an insert failure rolls back both writes. Rotation conditionally consumes an unconsumed predecessor, reads its family, and inserts its replacement in one transaction, rolling back consumption if insertion fails. It uses SQLite's default isolation; SQLite does not support selecting `read committed` through Knex. The conditional update prevents duplicate successors through this operation. A conditional no-op update locks the active family before consumption, ordering rotation with revocation. Expiration is rechecked under the family lock using a fresh application-clock timestamp as the consumption decision point. At or after expiry, `TokenExpiredError` maps to `expired` without consuming the token or creating a successor. No expiration grace applies; expiry after the decision does not abort commit. Connection pool size does not establish a core-level concurrency guarantee. Review [token lifecycle](./token-lifecycle#concurrent-requests) before using rotation in concurrent workloads.
 
-The [Policies & Guarantees](./policies-guarantees#current-implementation-gap) page maps these gaps to the required invariants and defines proposed adapter conformance scenarios. Existing SQLite integration tests do not establish concurrency conformance.
+The [Policies & Guarantees](./policies-guarantees#implementation-status) page maps these gaps to the required invariants and defines proposed adapter conformance scenarios. Existing SQLite integration tests do not establish concurrency conformance.

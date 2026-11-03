@@ -1,5 +1,5 @@
 {
-  "name": "session-forge",
+  "name": "session-tether",
   "packageManager": "yarn@4.18.0",
   "version": "0.1.0",
   "type": "module",
@@ -34,8 +34,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "oxlint --deny-warnings .",
     "test": "yarn build && yarn typecheck:tests && node --import tsx --test tests/*.test.ts",
-    "client": "yarn workspace session-forge-example-client dev",
-    "client:backend": "yarn workspace session-forge-example-client dev:backend",
+    "client": "yarn workspace session-tether-example-client dev",
+    "client:backend": "yarn workspace session-tether-example-client dev:backend",
     "typecheck:tests": "tsc -p tsconfig.tests.json"
   },
   "workspaces": [

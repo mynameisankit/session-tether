@@ -2,21 +2,97 @@ import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
-import knex from 'knex';
-import { SessionForge, SessionStatus } from 'session-forge';
-import { PostgresSessionStore, createPostgresSessionTables } from 'session-forge/postgres';
-import { hashToken } from 'session-forge/utils';
+import knex, { type Knex } from 'knex';
+import { SessionTether, SessionStatus, SessionRevokedError, type SessionStore } from 'session-tether';
+import { PostgresSessionStore, createPostgresSessionTables } from 'session-tether/postgres';
+import { hashToken } from 'session-tether/utils';
 import { waitForBothRequestsToReadUnconsumedToken } from './helpers/concurrency.ts';
+import { expirationTests } from './helpers/expiration.ts';
 
-const CONNECTION = process.env.SESSION_FORGE_POSTGRES_TEST_URL;
+const CONNECTION = process.env.SESSION_TETHER_POSTGRES_TEST_URL;
 const NOW = Date.UTC(2026, 10, 3);
 const DAY = 86_400_000;
 const USER_ID = '00000000-0000-4000-8000-000000000001';
 const OTHER_USER_ID = '00000000-0000-4000-8000-000000000002';
 
+expirationTests('PostgreSQL', fixture, !CONNECTION);
+
+for (const scope of ['family', 'user'] as const) {
+  test(`PostgreSQL: ${scope} revocation after preflight prevents rotation`, { skip: !CONNECTION, timeout: 10_000 }, async t => {
+    const { db, store, sessions } = await fixture(t);
+    const otherDb = knex({ ...db.client.config });
+    t.after(() => otherDb.destroy());
+    const otherStore = new PostgresSessionStore(otherDb);
+    const token = await sessions.createSession({ userId: USER_ID });
+    const preflightComplete = Promise.withResolvers<void>();
+    const continueRotation = Promise.withResolvers<void>();
+    const consume = store.consumeAndReplace.bind(store);
+    t.mock.method(store, 'consumeAndReplace', async (input: Parameters<SessionStore['consumeAndReplace']>[0]) => {
+      preflightComplete.resolve();
+      await continueRotation.promise;
+      return consume(input);
+    });
+    const rotation = sessions.rotateRefreshToken(token);
+    try {
+      await preflightComplete.promise;
+      if (scope === 'family') await otherStore.revokeSession(hashToken(token));
+      else await otherStore.revokeAllForUser(USER_ID);
+    } finally {
+      continueRotation.resolve();
+    }
+    assert.deepEqual(await rotation, { status: SessionStatus.REVOKED });
+    assert.equal((await store.findToken(hashToken(token)))?.consumedAt, null);
+    assert.equal((await db('refresh_tokens')).length, 1);
+    await assert.rejects(consume({
+      oldTokenHash: hashToken(token), newTokenHash: 'rejected-successor',
+      consumedAt: NOW, newExpiresAt: NOW + DAY,
+    }), SessionRevokedError);
+  });
+
+  test(`PostgreSQL: ${scope} revocation waits for a winning rotation`, { skip: !CONNECTION, timeout: 10_000 }, async t => {
+    const { db, sessions } = await fixture(t);
+    const otherDb = knex({ ...db.client.config, pool: { min: 1, max: 1 } });
+    t.after(() => otherDb.destroy());
+    const otherStore = new PostgresSessionStore(otherDb);
+    const token = await sessions.createSession({ userId: USER_ID });
+    const otherPid = (await otherDb.raw('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+    const replacementWritten = Promise.withResolvers<void>();
+    const commitRotation = Promise.withResolvers<void>();
+    const transaction = db.transaction.bind(db);
+    t.mock.method(db, 'transaction', (callback: (tx: Knex.Transaction) => Promise<unknown>) => transaction(async tx => {
+      const result = await callback(tx);
+      replacementWritten.resolve();
+      await commitRotation.promise;
+      return result;
+    }));
+    const rotation = sessions.rotateRefreshToken(token);
+    await replacementWritten.promise;
+    const revocation = scope === 'family'
+      ? otherStore.revokeSession(hashToken(token)) : otherStore.revokeAllForUser(USER_ID);
+    try {
+      // Check that revocation is waiting for the database lock.
+      const waiting = await Array.from({ length: 100 }).reduce(async (pending) => {
+        if (await pending) return true;
+        const result = await db.raw('SELECT cardinality(pg_blocking_pids(?)) > 0 AS waiting', [otherPid]);
+        if (result.rows[0].waiting) return true;
+        await new Promise(resolve => setTimeout(resolve, 10));
+        return false;
+      }, Promise.resolve(false));
+      assert.equal(waiting, true);
+    } finally {
+      commitRotation.resolve();
+      await revocation;
+    }
+    const result = await rotation;
+    assert.equal(result.status, SessionStatus.ROTATED);
+    assert.deepEqual(await sessions.validateRefreshToken(result.refreshToken), { status: SessionStatus.REVOKED });
+    assert.equal((await db('refresh_tokens')).length, 2);
+  });
+}
+
 async function fixture(t: TestContext) {
   t.mock.method(Date, 'now', () => NOW);
-  const schema = `session_forge_test_${randomUUID().replaceAll('-', '')}`;
+  const schema = `session_tether_test_${randomUUID().replaceAll('-', '')}`;
   const admin = knex({ client: 'pg', connection: CONNECTION });
   const db = knex({ client: 'pg', connection: CONNECTION, searchPath: [schema] });
   t.after(async () => {
@@ -28,9 +104,35 @@ async function fixture(t: TestContext) {
   await createPostgresSessionTables(db);
   await createPostgresSessionTables(db);
   const store = new PostgresSessionStore(db);
-  const sessions = new SessionForge({ store, expiryTTL: DAY });
+  const sessions = new SessionTether({ store, expiryTTL: DAY });
   return { db, store, sessions };
 }
+
+test('PostgreSQL: failed initial token insertion rolls back the family and permits retry', { skip: !CONNECTION }, async t => {
+  const { db, store, sessions } = await fixture(t);
+  await sessions.createSession({ userId: USER_ID });
+  const familiesBefore = await db('session_families');
+  const tokensBefore = await db('refresh_tokens');
+  const input: Parameters<SessionStore['createSession']>[0] = {
+    userId: USER_ID, tokenHash: 'initial-token', expiresAt: NOW + DAY, sessionName: 'Laptop',
+  };
+  await db.raw(`ALTER TABLE refresh_tokens ADD CONSTRAINT reject_initial_token
+    CHECK (token_hash <> 'initial-token')`);
+
+  await assert.rejects(store.createSession(input), { code: '23514' });
+  assert.deepEqual(await db('session_families'), familiesBefore);
+  assert.deepEqual(await db('refresh_tokens'), tokensBefore);
+
+  await db.raw('ALTER TABLE refresh_tokens DROP CONSTRAINT reject_initial_token');
+  await store.createSession(input);
+  const created = await store.findToken(input.tokenHash);
+  assert.ok(created);
+  assert.equal(created.family.tokenHash, input.tokenHash);
+  assert.equal(created.family.sessionName, input.sessionName);
+  assert.equal(created.consumedAt, null);
+  assert.equal((await db('session_families')).length, 2);
+  assert.equal((await db('refresh_tokens')).length, 2);
+});
 
 test('PostgreSQL: rotation, BIGINT timestamps, grace and replay revocation', { skip: !CONNECTION }, async t => {
   const { db, store, sessions } = await fixture(t);
@@ -93,8 +195,9 @@ test('PostgreSQL: cleanup retention, history preservation, batching and counts',
     token_hash: family.token_hash, family_id: family.token_hash,
     consumedAt: null, expiresAt: new Date(NOW - 7 * DAY).toISOString(),
   })));
-  await store.createSession({ userId: USER_ID, tokenHash: 'history', expiresAt: NOW - 30 * DAY });
+  await store.createSession({ userId: USER_ID, tokenHash: 'history', expiresAt: NOW + DAY });
   await store.consumeAndReplace({ oldTokenHash: 'history', newTokenHash: 'active', newExpiresAt: NOW + DAY, consumedAt: NOW });
+  await db('refresh_tokens').where('token_hash', 'history').update({ expiresAt: new Date(NOW - 30 * DAY).toISOString() });
   await store.createSession({ userId: USER_ID, tokenHash: 'recent', expiresAt: NOW - DAY });
   await store.createSession({ userId: USER_ID, tokenHash: 'revoked', expiresAt: NOW + DAY });
   await db('session_families').where('token_hash', 'revoked').update({ revoked_at: NOW - 8 * DAY });
@@ -126,7 +229,7 @@ for (const reuseGraceTTL of [30_000, 0]) {
     const otherDb = knex({ ...db.client.config });
     t.after(() => otherDb.destroy());
     const otherStore = new PostgresSessionStore(otherDb);
-    const sessions = [store, otherStore].map(adapter => new SessionForge({
+    const sessions = [store, otherStore].map(adapter => new SessionTether({
       store: adapter, expiryTTL: DAY, reuseGraceTTL,
     }));
     const token = await sessions[0].createSession({ userId: USER_ID });

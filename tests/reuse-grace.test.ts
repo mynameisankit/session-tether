@@ -2,9 +2,9 @@ import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import knex from 'knex';
-import { SessionForge } from 'session-forge';
-import { SQLiteSessionStore, createSQLiteSessionTables } from 'session-forge/sqlite';
-import { hashToken } from 'session-forge/utils';
+import { SessionTether } from 'session-tether';
+import { SQLiteSessionStore, createSQLiteSessionTables } from 'session-tether/sqlite';
+import { hashToken } from 'session-tether/utils';
 import { createTestStore } from './helpers/store.ts';
 
 const USER_ID = '00000000-0000-4000-8000-000000000001';
@@ -15,7 +15,7 @@ async function fixture(t: TestContext, options: { reuseGraceTTL?: number } = {})
   const db = knex({ client: 'sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
   t.after(() => db.destroy());
   await createSQLiteSessionTables(db);
-  const sessions = new SessionForge({ store: new SQLiteSessionStore(db), expiryTTL: 60_000, ...options });
+  const sessions = new SessionTether({ store: new SQLiteSessionStore(db), expiryTTL: 60_000, ...options });
   const token = await sessions.createSession({ userId: USER_ID });
   const rotated = await sessions.rotateRefreshToken(token);
   assert.equal(rotated.status, 'rotated');
@@ -70,7 +70,7 @@ test('future consumption timestamps do not authorize grace retries', async t => 
 
 test('invalid grace durations are rejected', () => {
   for (const reuseGraceTTL of [-1, 0.5, NaN, Infinity, '30000', Number.MAX_SAFE_INTEGER + 1]) {
-    // @ts-expect-error Runtime validation intentionally includes a non-number.
-    assert.throws(() => new SessionForge({ store: createTestStore(), expiryTTL: 60_000, reuseGraceTTL }), RangeError);
+    // @ts-expect-error Check that the runtime also rejects non-number values.
+    assert.throws(() => new SessionTether({ store: createTestStore(), expiryTTL: 60_000, reuseGraceTTL }), RangeError);
   }
 });

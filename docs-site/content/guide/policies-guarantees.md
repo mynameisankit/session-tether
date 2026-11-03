@@ -1,20 +1,20 @@
 # Policies & Guarantees
 
-**SessionForge owns the semantics. Database adapters own the mechanics. Both must preserve the contract.**
+**SessionTether owns the semantics. Database adapters own the mechanics. Both must preserve the contract.**
 
-SessionForge is a database-agnostic session lifecycle engine. Its architecture separates the policies governing session behavior from the atomic persistence operations needed to uphold that behavior. A storage interface alone cannot make a lifecycle transition safe.
+SessionTether is a database-agnostic session lifecycle engine. Its architecture separates the policies governing session behavior from the atomic persistence operations needed to uphold that behavior. A storage interface alone cannot make a lifecycle transition safe.
 
 ::: warning Design requirements, not verified guarantees
-G1–G5 below describe the required correctness contract. The SQL adapters implement transactional conditional consumption and prevent duplicate successors through their rotation operation. Expiration and family revocation are not yet synchronized with that mutation, and a full shared concurrency conformance suite is not implemented. See [Current Implementation Gap](#current-implementation-gap).
+G1–G5 below describe the required correctness contract. The SQL adapters implement transactional conditional consumption, successor creation, and family revocation ordering. Expiration is rechecked at the locked consumption decision point. A full shared concurrency conformance suite is not implemented. See [Implementation Status](#implementation-status).
 :::
 
 ## Policies vs. Guarantees
 
-A **policy** defines how SessionForge should respond to an event or state transition. A **guarantee**, or invariant, defines a property that must always hold, including under concurrent requests, transaction failures, and different database implementations.
+A **policy** defines how SessionTether should respond to an event or state transition. A **guarantee**, or invariant, defines a property that must always hold, including under concurrent requests, transaction failures, and different database implementations.
 
 For example, the core may decide to rotate an eligible refresh token R1 into R2. The adapter must ensure that consumption of R1 and creation of R2 form one safe transition. A preflight eligibility check followed by independent writes is insufficient.
 
-| SessionForge Policy | Required Guarantee |
+| SessionTether Policy | Required Guarantee |
 | --- | --- |
 | Rotate valid refresh tokens | At most one rotation of a given token can succeed |
 | Consume R1 when issuing R2 | Consumption and successor creation commit atomically |
@@ -24,7 +24,7 @@ For example, the core may decide to rotate an eligible refresh token R1 into R2.
 
 Choosing the response to suspected reuse is a core policy decision. Making the resulting persistence atomic and consistent is an adapter responsibility. Atomic rotation does not establish that a token was stolen or prevent theft on its own.
 
-The table describes the intended separation. Currently, consumed-token retries are allowed for `reuseGraceTTL` milliseconds (default 30,000) from consumption, subject to expiration and revocation. Reuse at or after that boundary revokes the family. Setting the window to zero restores immediate revocation. Broader policy selection, confirmed-reuse criteria, and conflict outcomes remain open design work.
+The table describes the intended separation. Currently, consumed-token retries are allowed for `reuseGraceTTL` milliseconds (default 30,000) from consumption, subject to expiration and revocation. Reuse at or after that boundary revokes the family. Setting the window to zero restores immediate revocation. Consumed-token conflicts are rechecked against this policy; broader policy selection and confirmed-reuse criteria remain open design work.
 
 ## Five Core Guarantees
 
@@ -36,7 +36,7 @@ The table describes the intended separation. Currently, consumed-token retries a
 
 **Failure scenario:** Server A and Server B both read R1 as unconsumed. Each writes a consumption timestamp and returns a successful rotation because neither mutation checks whether the other already consumed R1.
 
-**Correct behavior:** One attempt wins. The losing attempt does not report successful consumption and receives the agreed domain outcome. The exact outcome is not yet defined in the current contract.
+**Correct behavior:** One attempt wins. The losing attempt does not report successful consumption. Currently the store signals `TokenAlreadyConsumedError`, and the core rechecks state: an eligible retry returns `grace`; reuse outside grace revokes the family and returns `consumed`. Missing, revoked, and expired states also have explicit results.
 
 **Adapter responsibility:** Enforce eligibility and exclusive consumption within the synchronized persistence operation. A core check before the operation is insufficient. Use an appropriate locking, conditional-write, versioning, or equivalent mechanism.
 
@@ -96,7 +96,7 @@ G2 defines the all-or-nothing transition. G5 specifies the state visible after a
 
 The matrix describes architectural responsibilities. It does not imply that every listed facility exists in the current core or adapter.
 
-| Responsibility | SessionForge Core | Database Adapters |
+| Responsibility | SessionTether Core | Database Adapters |
 | --- | --- | --- |
 | Lifecycle semantics | Define what creation, rotation, expiration, and revocation mean | Persist transitions without changing their meaning |
 | Reuse and revocation policy | Determine the response and revocation scope | Execute the requested transition consistently |
@@ -107,13 +107,13 @@ The matrix describes architectural responsibilities. It does not imply that ever
 | Concurrency and constraints | Specify externally observable safety guarantees | Implement database-specific synchronization and relevant constraints |
 | Conformance | Specify the shared correctness contract and test expectations | Pass the same contract tests against the real database |
 
-SessionForge does not prescribe row-level locks, conditional updates, optimistic concurrency, or any particular storage mechanism. A different mechanism is acceptable if it delivers the same externally observable safety guarantees across application instances sharing a database. An in-process lock in one server is not sufficient coordination for multiple servers.
+SessionTether does not prescribe row-level locks, conditional updates, optimistic concurrency, or any particular storage mechanism. A different mechanism is acceptable if it delivers the same externally observable safety guarantees across application instances sharing a database. An in-process lock in one server is not sufficient coordination for multiple servers.
 
-The core can check policy before calling the store, but storage-dependent facts can change afterward. Adapters must enforce those facts at the operation's synchronization point, including token consumption, expiration eligibility, and family revocation. The precise time/clock rule for expiration at this boundary still needs specification; a preflight check must not be treated as a concurrency guarantee.
+The core can check policy before calling the store, but storage-dependent facts can change afterward. Adapters must enforce those facts at the operation's synchronization point, including token consumption, expiration eligibility, and family revocation. SQL adapters read the predecessor under the family write lock, then sample `Date.now()` once as the consumption decision point. Invalid expiration or `expiresAt <= now` raises `TokenExpiredError`, mapped to `expired`, with no consumption, successor, or revocation. The same timestamp is persisted as `consumedAt`; successor expiration is that timestamp plus the requested lifetime (`newExpiresAt - consumedAt` from the input). Expiration after this decision does not abort the transaction or response. There is no expiration grace period. Application clocks must be synchronized across instances; the database clock is not used.
 
 ## Concurrency Walkthrough
 
-Two application instances receive the same R1. The following is the **required behavior**, not the current SQLite implementation. Server A is shown as the winner only for illustration.
+Two application instances receive the same R1. The following shows the **full required contract**. SQL adapters coordinate family revocation, exclusive consumption, and atomic replacement. Expiration is also rechecked at the locked consumption decision point. Server A is shown as the winner only for illustration.
 
 ```text
 Server A                    Shared adapter / database                 Server B
@@ -145,20 +145,42 @@ An unsuccessful concurrent rotation does **not** automatically prove credential 
 
 Atomic rotation prevents inconsistent storage transitions; it does not by itself establish protection against token theft or solve safe recovery after lost responses.
 
-## Current Implementation Gap
+## Implementation Status
 
 The source checks eligibility through Core's shared token check, then calls `SessionStore.consumeAndReplace()`. The adapter call receives hashes and timestamps and returns `Promise<void>`. A consumed-token conflict is signaled by the exported `TokenAlreadyConsumedError`, which Core handles by rechecking state and applying grace/reuse policy.
 
-| Requirement or facility | Current evidence and gap |
+### Completed rotation work
+
+The original atomic-rotation gaps are addressed in both SQL adapters: conditional
+consumption allows one winner, successor insertion commits with consumption,
+insertion failure rolls back consumption, and consumed-token conflicts are
+rechecked against the configured grace policy. An active-family write lock now
+orders rotation with family and user-wide revocation. G1–G5 have implementations;
+G4 applies through the adapter operation rather than a schema-level predecessor
+constraint. Targeted regression tests cover these paths, with PostgreSQL tests
+requiring a configured database.
+
+### Remaining boundaries
+
+Expiration is checked at the locked consumption decision point. Family revocation is
+rechecked under a write lock before consumption. A revocation committed first
+causes `SessionRevokedError`, mapped to `revoked` by the core. A rotation that
+acquires the lock first commits before revocation can cover its successor. This
+orders commits, not HTTP response delivery, and does not revoke access JWTs.
+
+A shared adapter conformance suite and broader policy configuration are separate
+unfinished work; they do not negate the completed atomic-rotation behavior.
+
+| Requirement or facility | Current evidence and remaining scope |
 | --- | --- |
 | G1: at-most-once consumption | Both SQL adapters update only an unconsumed predecessor. Tests coordinate competing preflight reads, including separate PostgreSQL clients. |
 | G2: atomic rotation | Conditional consumption and successor insertion commit in one transaction. |
-| G3: revocation ordering | Family state is checked before mutation, without synchronization with revocation at the write boundary. |
+| G3: revocation ordering | A conditional no-op update locks the active family through consumption and replacement. Both revocation methods update the same row; revoked families cannot rotate. SQLite tests use separate connections; PostgreSQL tests observe the row-lock wait when a database is configured. |
 | G4: single successor | Only the winning conditional update inserts a successor. This protects the adapter operation; there is no schema constraint preventing direct external inserts. |
 | G5: failure atomicity | A failed successor insertion rolls back consumption; regression tests inject an insertion failure and verify rollback and retry. |
-| Reject expired rotation | Core preflight rejects invalid or elapsed expiration. The adapter does not recheck expiration at the mutation boundary, so that check does not establish the required synchronized guarantee. |
+| Reject expired rotation | Core preflight and the locked adapter check reject invalid or elapsed expiration. Targeted tests cover delays after preflight and lock acquisition, the exact cutoff, and expiration after consumption but before commit. |
 | Reuse policy configuration | `reuseGraceTTL` configures a fixed retry window from consumption; reuse outside grace revokes the family. There is no broader reuse-response selection or confirmed-reuse classification. |
-| Domain conflict/error contract | `TokenAlreadyConsumedError` triggers Core state revalidation and grace/reuse handling. Other storage errors propagate; general transient-error retry handling remains application-owned. |
+| Domain conflict/error contract | `TokenAlreadyConsumedError` triggers core state revalidation and grace/reuse handling. `SessionRevokedError` maps to `revoked`. Other storage errors propagate; general transient-error retry handling remains application-owned. |
 | Policy validation | The constructor validates `reuseGraceTTL` as a non-negative safe integer and assigns `store` and `expiryTTL` directly. Retention validation also exists for cleanup. |
 | Shared adapter conformance | Existing tests do not establish a shared concurrency/rollback contract suite. |
 
@@ -179,7 +201,14 @@ Run them against real databases with independent connections and coordinated ove
 | Expired-token rotation | Reject tokens expired at the agreed eligibility boundary. Assert no consumption or successor mutation, including when time elapses after preflight. |
 | Multiple application instances | Repeat race scenarios through separate instances/connections sharing the database. Verify the same outcomes without relying on a process-local lock. |
 
-Existing root tests cover token utilities, password utilities, cleanup cutoff delegation, and invalid retention. The SQLite example includes authentication, revocation, persistence, and cleanup integration tests, but its documentation explicitly excludes concurrency guarantees. Those checks are useful evidence for their own scope; they are not the proposed conformance suite.
+Existing root tests cover token/password utilities, cleanup, fixed grace boundaries,
+conditional consumption, insertion rollback, retry after rollback, and competing
+SQLite rotations. PostgreSQL tests cover separate-client contention and rollback
+when a database is configured. The SQLite example adds authentication, JWT renewal,
+revocation, persistence, and cleanup integration tests. These targeted tests are
+evidence for those paths; they are not a shared adapter conformance suite. Targeted
+expiration tests cover the locked consumption decision and commit boundary. Separate-connection tests
+also cover both revocation orderings, for family and user-wide revocation.
 
 ## Open Design Questions
 

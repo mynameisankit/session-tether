@@ -1,6 +1,6 @@
 # Shared example client
 
-One React + TypeScript application for all SessionForge example backends. It owns the auth screens, React Router navigation, Tailwind theme, and shadcn/ui components. It has no database or SessionForge server dependency. The core library remains in the repository's root `src/` directory.
+One React + TypeScript application for all SessionTether example backends. It owns the auth screens, React Router navigation, Tailwind theme, and shadcn/ui components. It has no database or SessionTether server dependency. The core library remains in the repository's root `src/` directory.
 
 ## Run with SQLite
 
@@ -8,13 +8,13 @@ From the repository root, start the backend:
 
 ```sh
 yarn install
-yarn workspace session-forge-example-sqlite dev
+yarn workspace session-tether-example-sqlite dev
 ```
 
 In another terminal, start the shared client:
 
 ```sh
-yarn workspace session-forge-example-sqlite dev:client
+yarn workspace session-tether-example-sqlite dev:client
 ```
 
 Open http://127.0.0.1:5173. All client modes use the real HTTP backend; there is no mock authentication. `yarn client` and `yarn client:backend` also start this client with the default proxy target. The SQLite command adds its example label and fixes port 5173 to match the backend's default allowed origin.
@@ -37,7 +37,7 @@ React Router owns loading, submissions, navigation, and pending state. Route dat
 - Session buttons use `fetcher.Form`. Mutations keep the account screen open and React Router automatically reloads its loader data afterward. Logout redirects to sign-in.
 - Password actions send JSON to the backend and return redirects or feedback. Confirmation matching is a form check; credential and token validation stay on the server.
 - `useNavigation` and `fetcher.state` drive disabled buttons and loading messages. `useActionData` and `fetcher.data` provide feedback. Axios errors are not rewritten; the UI displays the backend's message when supplied, otherwise Axios's error message.
-- Cookies are HttpOnly. The client never reads, stores, signs, or rotates tokens. The SQLite backend signs five-minute JWT access tokens and validates SessionForge refresh tokens before renewing expired access tokens. A valid access JWT remains usable until expiry even after its refresh family is revoked.
+- Cookies are HttpOnly. The client never reads, stores, signs, or rotates tokens. The SQLite backend signs five-minute JWT access tokens and validates SessionTether refresh tokens before renewing expired access tokens. A valid access JWT remains usable until expiry even after its refresh family is revoked.
 
 ## HTTP contract
 
@@ -66,10 +66,10 @@ Protected route loaders restore the current user through `/api/auth/me` when ent
 ## Build and check
 
 ```sh
-yarn workspace session-forge-example-client typecheck
-yarn workspace session-forge-example-client test
-yarn workspace session-forge-example-client build
-yarn workspace session-forge-example-client preview
+yarn workspace session-tether-example-client typecheck
+yarn workspace session-tether-example-client test
+yarn workspace session-tether-example-client build
+yarn workspace session-tether-example-client preview
 ```
 
 All builds use HTTP. `build:sqlite` selects the SQLite example label. Public settings are selected at build time. Preview uses the same proxy configuration, but a deployed site needs its host to route `/api` to the backend and serve `index.html` for client-side routes such as `/reset`. Tests are TypeScript, checked with the repository's `tsconfig.tests.json`, and run through Node's built-in runner with `tsx`.

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { openDatabase } from '../src/database.ts';
-import { SessionForge } from '../../../src/index.ts';
+import { SessionTether } from '../../../src/index.ts';
 import { SQLiteSessionStore } from '../../../src/adapters/sqlite/index.ts';
 
 const NOW = Date.UTC(2026, 9, 14);
@@ -13,7 +13,7 @@ test('cleanup applies retention to entire families and preserves active token hi
   const db = await openDatabase(':memory:');
   try {
     const store = new SQLiteSessionStore(db);
-    const sessions = new SessionForge({ store, expiryTTL: DAY });
+    const sessions = new SessionTether({ store, expiryTTL: DAY });
     async function family(tokenHash: string, expiresAt: number, revokedAt: number | null = null) {
       await store.createSession({ userId: USER, tokenHash, expiresAt });
       if (revokedAt !== null) await db('session_families').where('token_hash', tokenHash).update({ revoked_at: revokedAt });
@@ -23,12 +23,15 @@ test('cleanup applies retention to entire families and preserves active token hi
     await family('expired-recent', NOW - DAY);
     await family('revoked-old', NOW + DAY, NOW - 8 * DAY);
     await family('revoked-recent', NOW - 30 * DAY, NOW - DAY);
-    await family('active-history', NOW - 30 * DAY);
-    await store.consumeAndReplace({ oldTokenHash: 'active-history', newTokenHash: 'active-next', newExpiresAt: NOW + DAY, consumedAt: NOW - DAY });
+    await family('active-history', NOW + DAY);
+    await store.consumeAndReplace({ oldTokenHash: 'active-history', newTokenHash: 'active-next', newExpiresAt: NOW + DAY, consumedAt: NOW });
+    await db('refresh_tokens').where('token_hash', 'active-history').update({ expiresAt: new Date(NOW - 30 * DAY).toISOString(), consumedAt: NOW - DAY });
     await family('consumed-future', NOW + DAY);
     await db('refresh_tokens').where('token_hash', 'consumed-future').update({ consumedAt: NOW - DAY });
-    await family('chain-expired-old', NOW - 30 * DAY);
-    await store.consumeAndReplace({ oldTokenHash: 'chain-expired-old', newTokenHash: 'chain-last', newExpiresAt: NOW - 8 * DAY, consumedAt: NOW - 20 * DAY });
+    await family('chain-expired-old', NOW + DAY);
+    await store.consumeAndReplace({ oldTokenHash: 'chain-expired-old', newTokenHash: 'chain-last', newExpiresAt: NOW + DAY, consumedAt: NOW });
+    await db('refresh_tokens').where('token_hash', 'chain-expired-old').update({ expiresAt: new Date(NOW - 30 * DAY).toISOString(), consumedAt: NOW - 20 * DAY });
+    await db('refresh_tokens').where('token_hash', 'chain-last').update({ expiresAt: new Date(NOW - 8 * DAY).toISOString() });
     await db('session_families').insert({ token_hash: 'empty', user_id: USER, session_name: '', revoked_at: null });
 
     assert.deepEqual(await sessions.pruneExpiredSessions(), { deletedFamilies: 4, deletedTokens: 5 });

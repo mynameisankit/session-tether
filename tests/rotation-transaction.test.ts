@@ -3,15 +3,15 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import knex from "knex";
 import {
-  SessionForge,
+  SessionTether,
   SessionStatus,
   TokenAlreadyConsumedError,
-} from "session-forge";
+} from "session-tether";
 import {
   SQLiteSessionStore,
   createSQLiteSessionTables,
-} from "session-forge/sqlite";
-import { hashToken } from "session-forge/utils";
+} from "session-tether/sqlite";
+import { hashToken } from "session-tether/utils";
 import { waitForBothRequestsToReadUnconsumedToken } from "./helpers/concurrency.ts";
 
 async function fixture(t: TestContext) {
@@ -23,7 +23,7 @@ async function fixture(t: TestContext) {
   t.after(() => db.destroy());
   await createSQLiteSessionTables(db);
   const store = new SQLiteSessionStore(db);
-  const sessions = new SessionForge({ store, expiryTTL: 60_000 });
+  const sessions = new SessionTether({ store, expiryTTL: 60_000 });
   const token = await sessions.createSession({
     userId: "00000000-0000-4000-8000-000000000001",
   });

@@ -1,8 +1,8 @@
 import { randomBytes, type UUID } from 'node:crypto';
 import { jwtVerify, SignJWT } from 'jose';
 
-const ISSUER = 'session-forge-sqlite-example';
-const AUDIENCE = 'session-forge-example-api';
+const ISSUER = 'session-tether-sqlite-example';
+const AUDIENCE = 'session-tether-example-api';
 export const ACCESS_TTL = 5 * 60;
 
 export function createAccessTokens(secret: Uint8Array = randomBytes(32)) {

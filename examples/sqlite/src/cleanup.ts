@@ -1,6 +1,6 @@
 import { loadConfig } from './config.js';
 import { openDatabase } from './database.js';
-import { createSessions } from './session-forge.js';
+import { createSessions } from './session-tether.js';
 
 const { filename } = loadConfig();
 const db = await openDatabase(filename);

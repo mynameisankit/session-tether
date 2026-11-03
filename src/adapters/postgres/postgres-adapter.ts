@@ -1,8 +1,8 @@
 import { KnexSessionStore } from '../knex/knex-adapter.js';
 
 /**
- * PostgreSQL SessionStore for a Knex client configured with `client: 'pg'`.
- * Session operations, transactional rotation, cleanup, and BIGINT timestamp
- * conversion are inherited from KnexSessionStore in ../knex/knex-adapter.ts.
+ * Use this store with a Knex client configured with `client: 'pg'`.
+ * KnexSessionStore handles session storage, rotation, and cleanup.
+ * It also converts PostgreSQL BIGINT timestamps from strings to numbers.
  */
 export class PostgresSessionStore extends KnexSessionStore {}

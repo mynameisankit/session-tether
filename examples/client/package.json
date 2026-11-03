@@ -1,5 +1,5 @@
 {
-  "name": "session-forge-example-client",
+  "name": "session-tether-example-client",
   "packageManager": "yarn@4.18.0",
   "private": true,
   "type": "module",
@@ -24,7 +24,7 @@
     "dev:sqlite": "vite --host 127.0.0.1 --port 5173 --strictPort --mode sqlite",
     "build:backend": "tsc -p tsconfig.json --noEmit && vite build --mode backend",
     "build:sqlite": "tsc -p tsconfig.json --noEmit && vite build --mode sqlite",
-    "test": "yarn workspace session-forge build && yarn workspace session-forge typecheck:tests && node --import tsx --test tests/*.test.ts"
+    "test": "yarn workspace session-tether build && yarn workspace session-tether typecheck:tests && node --import tsx --test tests/*.test.ts"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.3",

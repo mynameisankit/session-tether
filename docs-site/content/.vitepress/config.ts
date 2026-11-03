@@ -1,23 +1,26 @@
 import { defineConfig } from 'vitepress';
 import { fileURLToPath } from 'node:url';
 
+const DOCS_BASE = process.env.DOCS_BASE || '/';
+
 export default defineConfig({
-  title: 'SessionForge',
-  description: 'Revocable refresh sessions for stateless authentication. Guides and API reference for SessionForge 0.1.0.',
+  base: DOCS_BASE,
+  title: 'SessionTether',
+  description: 'Revocable refresh sessions for stateless authentication. Guides and API reference for SessionTether 0.1.0.',
   outDir: '../dist',
   lastUpdated: false,
   vite: { publicDir: fileURLToPath(new URL('../../../assets', import.meta.url)) },
   head: [
-    ['link', { rel: 'icon', type: 'image/png', href: '/sessionforge-logo.png' }],
-    ['meta', { name: 'theme-color', content: '#061d56' }],
+    ['link', { rel: 'icon', type: 'image/png', href: `${DOCS_BASE}sessiontether-logo.png` }],
+    ['meta', { name: 'theme-color', content: '#102c3a' }],
   ],
   themeConfig: {
-    logo: { src: '/sessionforge-logo.png', alt: 'SessionForge' },
+    logo: { src: '/sessiontether-logo.png', alt: 'SessionTether' },
     siteTitle: false,
     search: { provider: 'local' },
     nav: [
       { text: 'Guide', link: '/guide/getting-started', activeMatch: '/guide/' },
-      { text: 'API reference', link: '/reference/session-forge', activeMatch: '/reference/' },
+      { text: 'API reference', link: '/reference/session-tether', activeMatch: '/reference/' },
       { text: 'v0.1.0', items: [{ text: 'Implementation status', link: '/guide/status' }] },
     ],
     socialLinks: [{ icon: 'github', link: 'https://github.com/mynameisankit/session-forge' }],
@@ -42,7 +45,7 @@ export default defineConfig({
         { text: 'Example application', link: '/guide/example' },
       ] },
       { text: 'API REFERENCE', items: [
-        { text: 'SessionForge', link: '/reference/session-forge' },
+        { text: 'SessionTether API', link: '/reference/session-tether' },
         { text: 'SessionStore', link: '/reference/session-store' },
         { text: 'Utilities', link: '/reference/utilities' },
       ] },

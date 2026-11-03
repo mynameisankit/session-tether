@@ -1,8 +1,8 @@
 import type { Knex } from 'knex';
 
-/** Create missing SessionForge tables. Run during setup, before serving requests.
- * Existing tables are left unchanged; schema upgrades belong in application migrations.
- * user_id intentionally has no foreign key: applications own their user tables.
+/** Create missing SessionTether tables. Run during setup, before serving requests.
+ * To change existing tables, add a migration in your application.
+ * user_id has no foreign key because each application defines its own user table.
  */
 export async function createKnexSessionTables(db: Knex): Promise<void> {
   if (!(await db.schema.hasTable('session_families'))) {

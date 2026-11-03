@@ -3994,9 +3994,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"session-forge-example-client@workspace:examples/client":
+"session-tether-example-client@workspace:examples/client":
   version: 0.0.0-use.local
-  resolution: "session-forge-example-client@workspace:examples/client"
+  resolution: "session-tether-example-client@workspace:examples/client"
   dependencies:
     "@tailwindcss/vite": "npm:^4.3.3"
     "@types/node": "npm:^26.6.4"
@@ -4017,24 +4017,24 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"session-forge-example-sqlite@workspace:examples/sqlite":
+"session-tether-example-sqlite@workspace:examples/sqlite":
   version: 0.0.0-use.local
-  resolution: "session-forge-example-sqlite@workspace:examples/sqlite"
+  resolution: "session-tether-example-sqlite@workspace:examples/sqlite"
   dependencies:
     "@types/node": "npm:^26.6.4"
     jose: "npm:^6.2.12"
     knex: "npm:^3.3.0"
     react: "npm:^19.2.6"
     react-router: "npm:^8.4.0"
-    session-forge: "workspace:*"
+    session-tether: "workspace:*"
     sqlite3: "npm:^6.0.1"
     typescript: "npm:^7.0.2"
   languageName: unknown
   linkType: soft
 
-"session-forge@workspace:*, session-forge@workspace:.":
+"session-tether@workspace:*, session-tether@workspace:.":
   version: 0.0.0-use.local
-  resolution: "session-forge@workspace:."
+  resolution: "session-tether@workspace:."
   dependencies:
     "@types/node": "npm:^26.6.4"
     "@types/pg": "npm:^8"

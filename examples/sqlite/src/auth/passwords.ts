@@ -2,7 +2,7 @@ import type { UUID } from 'node:crypto';
 import type { Knex } from 'knex';
 import { RESET_TTL } from '../config.js';
 import { HttpError } from '../http/error.js';
-import { createSessions, createToken, hashToken, hashPassword, verifyPassword } from '../session-forge.js';
+import { createSessions, createToken, hashToken, hashPassword, verifyPassword } from '../session-tether.js';
 import type { UserRow } from './accounts.js';
 
 export function createPasswordReset(db: Knex, origin: string, onResetLink: (link: string) => void) {

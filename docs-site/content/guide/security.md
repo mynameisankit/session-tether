@@ -15,10 +15,10 @@ if (chosen) {
 }
 ```
 
-Verify that the requested family belongs to the authenticated user before revoking it through an HTTP endpoint. SessionForge does not enforce endpoint authorization.
+Verify that the requested family belongs to the authenticated user before revoking it through an HTTP endpoint. SessionTether does not enforce endpoint authorization.
 
 ::: info Identifier semantics
-Despite the parameter name `refreshToken` in the current method source, `revokeSession()` forwards its value directly to the store. SQLite expects the stable family `tokenHash`, not a raw refresh credential or the hash of an arbitrary rotated token. A successful validation also returns this identifier as `familyId`.
+Despite the parameter name `refreshToken` in the current method source, `revokeSession()` forwards its value directly to the store. Both SQL adapters expect the stable family `tokenHash`, not a raw refresh credential or the hash of an arbitrary rotated token. A successful validation also returns this identifier as `familyId`.
 :::
 
 ## Revoke every device
@@ -43,4 +43,4 @@ TLS, cookie policy, CSRF/origin checks, rate limits, account authentication, aut
 
 ## Implementation boundaries
 
-Both SQL adapters commit conditional consumption and replacement together, preventing duplicate successors through the adapter operation. Expiration and family revocation checks remain outside that transaction. There is no security-version mechanism in the core, even though the README discusses it as a possible design. See [implementation status](./status) for the full boundary.
+Both SQL adapters lock the active family, then commit conditional consumption and replacement together. Family and user-wide revocation contend on that same row. If revocation wins, rotation returns `revoked` without consuming the token or creating a successor. If rotation wins, later revocation covers its successor. Responses can arrive after a later revocation; transaction ordering determines which operation won. Expiration is rechecked under the family lock using a fresh application-clock timestamp as the consumption decision point. At or after expiry, `TokenExpiredError` maps to `expired` without consuming the token or creating a successor. No expiration grace applies; expiry after the decision does not abort commit. There is no security-version mechanism in the core. See [implementation status](./status) for the full boundary.

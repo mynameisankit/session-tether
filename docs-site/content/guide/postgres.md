@@ -8,8 +8,8 @@ yarn add knex pg
 
 ```ts
 import knex from 'knex';
-import { SessionForge, SessionStatus } from 'session-forge';
-import { PostgresSessionStore, createPostgresSessionTables } from 'session-forge/postgres';
+import { SessionTether, SessionStatus } from 'session-tether';
+import { PostgresSessionStore, createPostgresSessionTables } from 'session-tether/postgres';
 
 const db = knex({
   client: 'pg',
@@ -19,7 +19,7 @@ const db = knex({
 // Run during setup, before serving requests.
 await createPostgresSessionTables(db);
 
-const sessions = new SessionForge({
+const sessions = new SessionTether({
   store: new PostgresSessionStore(db),
   expiryTTL: 30 * 24 * 60 * 60 * 1000,
   reuseGraceTTL: 30_000,
@@ -50,15 +50,15 @@ The adapter converts returned `BIGINT` timestamps to safe JavaScript integers, s
 
 Rotation first conditionally updates the predecessor with `WHERE token_hash = ? AND "consumedAt" IS NULL`, then reads its family and inserts a successor only when exactly one row was updated, all in one transaction. A failed insert rolls back consumption. Isolation is left at the database default, normally PostgreSQL's `READ COMMITTED`; application or server overrides are respected. Cleanup also deletes tokens and families in one transaction, with batches of 500 identifiers.
 
-Competing rotations cannot insert multiple successors through this operation. A losing update raises `TokenAlreadyConsumedError`, which Core handles by rechecking token state and applying grace/reuse policy. Other database errors propagate. Expiration and family revocation checks still precede the transaction, so ordering against revocation and expiration eligibility at mutation time remain unfinished. See [Policies & Guarantees](./policies-guarantees).
+Competing rotations cannot insert multiple successors through this operation. A losing update raises `TokenAlreadyConsumedError`, which Core handles by rechecking token state and applying grace/reuse policy. Other database errors propagate. Rotation acquires a write lock on the active family before consumption, ordering it with family and user-wide revocation. A family revoked first raises `SessionRevokedError`, returned as `revoked` by the core. Expiration is rechecked under the family lock using a fresh application-clock timestamp as the consumption decision point. At or after expiry, `TokenExpiredError` maps to `expired` without consuming the token or creating a successor. No expiration grace applies; expiry after the decision does not abort commit. See [Policies & Guarantees](./policies-guarantees).
 
-Session creation currently inserts the family and initial token separately. The adapter does not close the supplied Knex client or schedule cleanup.
+Session creation inserts the family and initial token in one transaction. If either insert fails, neither record is committed. The adapter does not close the supplied Knex client or schedule cleanup.
 
 ## Integration tests
 
 Tests require a PostgreSQL database where the test user can create schemas. Each test creates a uniquely named schema and drops only that schema afterward. Without the environment variable, PostgreSQL tests are skipped by the default test command.
 
 ```powershell
-$env:SESSION_FORGE_POSTGRES_TEST_URL = 'postgresql://user:password@localhost:5432/session_forge_test'
+$env:SESSION_TETHER_POSTGRES_TEST_URL = 'postgresql://user:password@localhost:5432/session_tether_test'
 yarn test
 ```

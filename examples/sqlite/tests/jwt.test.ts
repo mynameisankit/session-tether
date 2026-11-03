@@ -11,12 +11,12 @@ test('login issues a five-minute JWT; valid JWT requests skip refresh-session lo
   const { browser, db } = await fixture(t, { jwtSecret: secret });
   const current = browser();
   await current('/auth/register', 'POST', account);
-  const access = current.cookies.get('session_forge_access');
-  const refresh = current.cookies.get('session_forge');
+  const access = current.cookies.get('session_tether_access');
+  const refresh = current.cookies.get('session_tether');
   assert.ok(refresh && access);
   assert.notEqual(access, refresh);
   const { payload } = await jwtVerify(access, secret, {
-    algorithms: ['HS256'], issuer: 'session-forge-sqlite-example', audience: 'session-forge-example-api',
+    algorithms: ['HS256'], issuer: 'session-tether-sqlite-example', audience: 'session-tether-example-api',
   });
   assert.ok(payload.exp !== undefined && payload.iat !== undefined);
   assert.equal(payload.exp - payload.iat, 300);
@@ -31,9 +31,9 @@ test('expired JWT renewal rotates the refresh token and preserves the family ide
   const { browser, db } = await fixture(t, { jwtSecret: secret });
   const current = browser();
   await current('/auth/register', 'POST', account);
-  const refresh = current.cookies.get('session_forge');
+  const refresh = current.cookies.get('session_tether');
   assert.ok(refresh);
-  const accessToken = current.cookies.get('session_forge_access');
+  const accessToken = current.cookies.get('session_tether_access');
   assert.ok(accessToken);
   const claims = decodeJwt(accessToken);
   assert.ok(claims.sub && claims.iss && claims.aud);
@@ -42,12 +42,12 @@ test('expired JWT renewal rotates the refresh token and preserves the family ide
     .setIssuedAt(Math.floor(Date.now() / 1000) - 600)
     .setExpirationTime(Math.floor(Date.now() / 1000) - 300).sign(secret);
   const before = await db('refresh_tokens').first();
-  current.cookies.set('session_forge_access', expired);
+  current.cookies.set('session_tether_access', expired);
   const response = await current('/auth/me');
   assert.equal(response.status, 200);
-  assert.match(response.setCookie, /session_forge_access=/);
-  assert.notEqual(current.cookies.get('session_forge_access'), expired);
-  const replacement = current.cookies.get('session_forge');
+  assert.match(response.setCookie, /session_tether_access=/);
+  assert.notEqual(current.cookies.get('session_tether_access'), expired);
+  const replacement = current.cookies.get('session_tether');
   assert.ok(replacement);
   assert.notEqual(replacement, refresh);
   const previous = await db('refresh_tokens').where('token_hash', before.token_hash).first();
@@ -56,7 +56,7 @@ test('expired JWT renewal rotates the refresh token and preserves the family ide
   assert.equal(successor.family_id, before.family_id);
   assert.equal(successor.consumedAt, null);
   assert.ok(new Date(successor.expiresAt).getTime() >= new Date(before.expiresAt).getTime());
-  const renewedAccess = current.cookies.get('session_forge_access');
+  const renewedAccess = current.cookies.get('session_tether_access');
   assert.ok(renewedAccess);
   assert.equal(decodeJwt(renewedAccess).sid, claims.sid);
   assert.equal((await db('refresh_tokens')).length, 2);
@@ -76,7 +76,7 @@ test('revocation stops renewal while an issued access JWT remains valid until ex
 test('an invalid access JWT cannot authenticate without a valid refresh token', async t => {
   const { browser } = await fixture(t, { jwtSecret: secret });
   const current = browser();
-  current.cookies.set('session_forge_access', 'invalid.jwt.value');
+  current.cookies.set('session_tether_access', 'invalid.jwt.value');
   assert.equal((await current('/auth/me')).status, 401);
   assert.equal(current.cookies.size, 0);
 });

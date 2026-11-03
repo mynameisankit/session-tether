@@ -21,7 +21,7 @@ function webRequest(message: IncomingMessage, response: ServerResponse): Request
   return new Request(new URL(message.url ?? '/', 'http://localhost'), init);
 }
 
-/** Node HTTP transport only; route matching and execution belong to React Router. */
+/** Handle HTTP requests with Node. Let React Router choose and run the route. */
 export function createNodeServer(handle: (request: Request) => Promise<Response>) {
   return createServer((request, response) => {
     void (async () => {

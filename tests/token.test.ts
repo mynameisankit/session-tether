@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createToken, hashToken } from 'session-forge/utils';
+import { createToken, hashToken } from 'session-tether/utils';
 
 test('public token utilities generate URL-safe tokens and stable SHA-256 hashes', () => {
   const token = createToken();

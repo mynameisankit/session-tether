@@ -1,0 +1,21 @@
+/* Shared brand colors and styles for the example client and documentation. */
+:root {
+  --st-font-sans: "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+  --st-font-serif: Georgia, "Times New Roman", serif;
+  --st-background: #f7faf9;
+  --st-foreground: #102c3a;
+  --st-card: #ffffff;
+  --st-primary: #0f766e;
+  --st-primary-hover: #115e59;
+  --st-secondary: #edf6f3;
+  --st-muted: #576f73;
+  --st-accent: #ccfbf1;
+  --st-border: #d7e5e1;
+  --st-input: #bdcfca;
+  --st-ring: #0d9488;
+  --st-destructive: #a64135;
+  --st-brand: #102c3a;
+  --st-brand-foreground: #f0fdfa;
+  --st-brand-accent: #5eead4;
+  --st-radius: 0.625rem;
+}

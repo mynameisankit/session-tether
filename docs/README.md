@@ -1,6 +1,6 @@
-# SessionForge documentation
+# SessionTether documentation
 
-SessionForge aims to provide database-agnostic session management for PostgreSQL,
+SessionTether aims to provide database-agnostic session management for PostgreSQL,
 MongoDB, SQLite, and potentially other databases. This describes the project scope,
 not a guarantee of implemented adapter support.
 

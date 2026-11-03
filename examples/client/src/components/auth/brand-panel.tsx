@@ -32,7 +32,7 @@ export function BrandPanel() {
         to="/login"
         className="flex w-fit items-center gap-3 text-xl font-semibold tracking-tight"
       >
-        <img src="/sessionforge-logo.png" className="h-auto w-48 opacity-90 brightness-0 invert" alt="SessionForge" />
+        <img src="/sessiontether-logo.png" className="h-auto w-48 opacity-90 brightness-0 invert" alt="SessionTether" />
       </Link>
       <div className="my-auto hidden pt-16 md:block">
         <p className="text-[10px] font-semibold tracking-[.25em] text-brand-foreground/70">

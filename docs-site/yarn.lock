@@ -1684,9 +1684,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"session-forge-docs@workspace:.":
+"session-tether-docs@workspace:.":
   version: 0.0.0-use.local
-  resolution: "session-forge-docs@workspace:."
+  resolution: "session-tether-docs@workspace:."
   dependencies:
     vitepress: "npm:^1.6.4"
     vue: "npm:^3.5.22"

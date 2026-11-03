@@ -1,8 +1,8 @@
 import { SESSION_TTL } from '../config.js';
 
-const REFRESH_COOKIE = 'session_forge';
-const ACCESS_COOKIE = 'session_forge_access';
-const REMEMBER_COOKIE = 'session_forge_remember';
+const REFRESH_COOKIE = 'session_tether';
+const ACCESS_COOKIE = 'session_tether_access';
+const REMEMBER_COOKIE = 'session_tether_remember';
 
 function readCookie(request: Request, name: string): string | undefined {
   return request.headers.get('cookie')?.split(';').map(cookie => cookie.trim())
@@ -34,7 +34,8 @@ export class SessionCookies {
   }
 
   setAccess(headers: Headers, token: string): void {
-    // JWT exp controls validity; the refresh cookie controls remembered sign-in.
+    // The JWT's expiry determines when the access token stops working.
+    // The refresh cookie determines whether sign-in survives a browser restart.
     this.write(headers, ACCESS_COOKIE, token);
   }
 

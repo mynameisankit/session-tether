@@ -7,7 +7,7 @@ export default defineConfig(({ mode }) => {
   const proxy = {
     "/api": {
       target: env.BACKEND_URL || "http://127.0.0.1:3000",
-      // Keep the browser's origin so the backend can validate same-origin requests.
+      // Pass along the browser's Origin header so the backend can check where the request came from.
       changeOrigin: false,
     },
   };

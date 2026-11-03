@@ -3,14 +3,14 @@ import { promisify } from 'node:util';
 
 const deriveKey = promisify(scrypt);
 
-/** Hash a password with scrypt and a random salt. Returns salt:key in hex. */
+/** Hash a password with scrypt and a random salt. Return both as hex: salt:hash. */
 export async function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(16).toString('hex');
   const key = await deriveKey(password, salt, 64) as Buffer;
   return `${salt}:${key.toString('hex')}`;
 }
 
-/** Verify hashes produced by hashPassword. Malformed encodings return false. */
+/** Check a password against a hash from hashPassword. Return false for invalid hash formats. */
 export async function verifyPassword(password: string, stored: string): Promise<boolean> {
   const parts = stored.split(':');
   if (parts.length !== 2) return false;

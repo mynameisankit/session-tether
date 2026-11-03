@@ -1,7 +1,7 @@
 import type { Knex } from 'knex';
 import type { PruneResult } from '../../type.js';
 
-// Bound each statement's parameters for SQLite installations with lower limits.
+// Use small batches to stay within SQLite's limit on query parameters.
 const CLEANUP_BATCH_SIZE = 500;
 
 function familyTokens(tx: Knex.Transaction) {
@@ -13,7 +13,7 @@ function familyTokens(tx: Knex.Transaction) {
 function expiredFamily(tx: Knex.Transaction, expiredBefore: string) {
   return (query: Knex.QueryBuilder) => query
     .whereNull('f.revoked_at')
-    // Empty families have no timestamp from which retention can be measured.
+    // Keep families without tokens: there is no timestamp to tell their age.
     .whereExists(familyTokens(tx))
     .whereNotExists(familyTokens(tx).where('t.expiresAt', '>', expiredBefore));
 }
@@ -41,7 +41,7 @@ export function deleteSessionFamiliesInBatches(tx: Knex.Transaction, familyIds: 
     (_, index) => familyIds.slice(index * CLEANUP_BATCH_SIZE, (index + 1) * CLEANUP_BATCH_SIZE),
   );
 
-  // Process batches sequentially on the transaction's connection.
+  // Delete one batch at a time using the same transaction.
   return batches.reduce(async (pendingTotals, batch) => {
     const totals = await pendingTotals;
     const deleted = await deleteFamilyBatch(tx, batch);

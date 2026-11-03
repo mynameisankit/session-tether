@@ -16,7 +16,7 @@ test('registration, login, ownership, revocation and logout match the common cli
   assert.deepEqual(registered.data, { name: 'Alex', email: 'alex@example.com' });
   assert.match(registered.setCookie, /HttpOnly/);
   assert.match(registered.setCookie, /SameSite=Lax/);
-  const refreshCookie = registered.setCookies.find(cookie => cookie.startsWith('session_forge='));
+  const refreshCookie = registered.setCookies.find(cookie => cookie.startsWith('session_tether='));
   assert.ok(refreshCookie);
   assert.doesNotMatch(refreshCookie, /Max-Age/);
   assert.equal((await first('/auth/me')).status, 200);

@@ -2,7 +2,8 @@ import type { Knex } from 'knex';
 import type { SessionStore, RefreshTokenDetails, SessionSummary, PruneResult } from '../../type.js';
 import type { UUID } from 'node:crypto';
 import { findPrunableFamilyIds, deleteSessionFamiliesInBatches } from './cleanup.js';
-import { TokenAlreadyConsumedError } from '../../errors.js';
+import { TokenAlreadyConsumedError, SessionRevokedError, TokenExpiredError } from '../../errors.js';
+import { isTokenExpired } from '../../helpers/session.js';
 
 interface TokenRow {
   token_hash: string;
@@ -33,39 +34,75 @@ export class KnexSessionStore implements SessionStore {
   async createSession(input: { userId: UUID; tokenHash: string; expiresAt: number; sessionName?: string }): Promise<void> {
     const expiresAt = new Date(input.expiresAt).toISOString();
 
-    await this.database('session_families').insert({
-      token_hash: input.tokenHash,
-      user_id: input.userId,
-      revoked_at: null,
-      session_name: input.sessionName ?? '',
-    });
+    await this.database.transaction(async tx => {
+      await tx('session_families').insert({
+        token_hash: input.tokenHash,
+        user_id: input.userId,
+        revoked_at: null,
+        session_name: input.sessionName ?? '',
+      });
 
-    await this.database('refresh_tokens').insert({
-      token_hash: input.tokenHash,
-      family_id: input.tokenHash,
-      consumedAt: null,
-      expiresAt,
+      await tx('refresh_tokens').insert({
+        token_hash: input.tokenHash,
+        family_id: input.tokenHash,
+        consumedAt: null,
+        expiresAt,
+      });
     });
   }
 
   async consumeAndReplace(input: { oldTokenHash: string; newTokenHash: string; newExpiresAt: number; consumedAt: number; }): Promise<void> {
-    const expiresAt = new Date(input.newExpiresAt).toISOString();
+    const lifetime = input.newExpiresAt - input.consumedAt;
 
-    // Leave isolation at the database default (READ COMMITTED on PostgreSQL).
+    // Use the database's default transaction isolation level.
     await this.database.transaction(async tx => {
-      const updated = await tx('refresh_tokens')
-        .where('token_hash', input.oldTokenHash)
-        .whereNull('consumedAt')
-        .update({ consumedAt: input.consumedAt });
+      // Lock the session family before changing its tokens. Updating the row
+      // without changing its value works on both PostgreSQL and SQLite.
+      // Revocation needs the same lock, so it must finish before rotation
+      // starts or wait until rotation finishes.
+      const activeFamily = await tx('session_families')
+        .where('token_hash', tx('refresh_tokens')
+          .select('family_id').where('token_hash', input.oldTokenHash))
+        .whereNull('revoked_at')
+        .update({ revoked_at: tx.ref('revoked_at') });
+
+      if (activeFamily !== 1) {
+        const existingToken = await tx('refresh_tokens')
+          .where('token_hash', input.oldTokenHash).first('family_id');
+
+        if (!existingToken) {
+          throw new Error('Cannot replace a missing refresh token');
+        }
+
+        throw new SessionRevokedError();
+      }
 
       const token = await tx('refresh_tokens')
-        .select('family_id')
+        .select('family_id', 'consumedAt', 'expiresAt')
         .where('token_hash', input.oldTokenHash)
-        .first<{ family_id: string }>();
+        .first<Pick<TokenRow, 'family_id' | 'consumedAt' | 'expiresAt'>>();
 
       if (!token) {
         throw new Error('Cannot replace a missing refresh token');
       }
+
+      if (token.consumedAt !== null) {
+        throw new TokenAlreadyConsumedError();
+      }
+
+      // Use the current time after waiting for the lock and reading the token.
+      // The token must still be valid now. If it expires after this check,
+      // this rotation can still finish.
+      const consumedAt = Date.now();
+      if (isTokenExpired(token.expiresAt, consumedAt)) {
+        throw new TokenExpiredError();
+      }
+      const expiresAt = new Date(consumedAt + lifetime).toISOString();
+      const updated = await tx('refresh_tokens')
+        .where('token_hash', input.oldTokenHash)
+        .whereNull('consumedAt')
+        .where('expiresAt', token.expiresAt)
+        .update({ consumedAt });
 
       if (updated !== 1) {
         throw new TokenAlreadyConsumedError();

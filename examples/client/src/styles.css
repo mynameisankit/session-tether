@@ -1,28 +1,28 @@
 @import "tailwindcss";
-@import "../../../assets/sessionforge-theme.css";
+@import "../../../assets/sessiontether-theme.css";
 
 @theme inline {
-  --font-sans: var(--sf-font-sans);
-  --font-serif: var(--sf-font-serif);
+  --font-sans: var(--st-font-sans);
+  --font-serif: var(--st-font-serif);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
   --color-card-foreground: var(--foreground);
   --color-primary: var(--primary);
-  --color-primary-foreground: var(--sf-card);
+  --color-primary-foreground: var(--st-card);
   --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--sf-primary-hover);
+  --color-secondary-foreground: var(--st-primary-hover);
   --color-muted: var(--secondary);
-  --color-muted-foreground: var(--sf-muted);
-  --color-accent: var(--sf-accent);
+  --color-muted-foreground: var(--st-muted);
+  --color-accent: var(--st-accent);
   --color-accent-foreground: var(--foreground);
-  --color-destructive: var(--sf-destructive);
-  --color-border: var(--sf-border);
-  --color-input: var(--sf-input);
-  --color-ring: var(--sf-ring);
-  --color-brand: var(--sf-brand);
-  --color-brand-foreground: var(--sf-brand-foreground);
-  --color-brand-accent: var(--sf-brand-accent);
+  --color-destructive: var(--st-destructive);
+  --color-border: var(--st-border);
+  --color-input: var(--st-input);
+  --color-ring: var(--st-ring);
+  --color-brand: var(--st-brand);
+  --color-brand-foreground: var(--st-brand-foreground);
+  --color-brand-accent: var(--st-brand-accent);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -30,12 +30,12 @@
 }
 
 :root {
-  --background: var(--sf-background);
-  --foreground: var(--sf-foreground);
-  --card: var(--sf-card);
-  --primary: var(--sf-primary);
-  --secondary: var(--sf-secondary);
-  --radius: var(--sf-radius);
+  --background: var(--st-background);
+  --foreground: var(--st-foreground);
+  --card: var(--st-card);
+  --primary: var(--st-primary);
+  --secondary: var(--st-secondary);
+  --radius: var(--st-radius);
 }
 
 @layer base {

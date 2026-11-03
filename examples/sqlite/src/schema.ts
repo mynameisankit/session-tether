@@ -1,5 +1,5 @@
 import type { Knex } from 'knex';
-import { createSQLiteSessionTables } from './session-forge.js';
+import { createSQLiteSessionTables } from './session-tether.js';
 
 export async function initializeDatabase(db: Knex): Promise<void> {
   if (!(await db.schema.hasTable('users'))) {

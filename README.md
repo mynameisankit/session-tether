@@ -1,10 +1,21 @@
-# SessionForge
+# SessionTether
 
 <p align="center">
-  <img src="assets/sessionforge-logo.png" alt="SessionForge logo: interlocking links surrounded by rotation arrows" width="640" />
+  <img src="assets/sessiontether-logo.png" alt="SessionTether logo: interlocking tether symbol with navy and teal wordmark" width="640" />
 </p>
 
 A lightweight session-management library for building **revocable authentication on top of stateless access tokens**.
+
+### Renaming from SessionForge
+
+Use the `session-tether` package and import `SessionTether` instead of
+`SessionForge`. Adapter and utility subpaths keep their structure, such as
+`session-tether/sqlite` and `session-tether/utils`. Example workspace names now
+start with `session-tether-example-`.
+
+The SQLite example uses `session_tether` cookie names and new JWT issuer/audience
+identifiers, so existing example logins require signing in again. PostgreSQL
+integration tests read `SESSION_TETHER_POSTGRES_TEST_URL`.
 
 > 🚧 **Under development:** This is an experimental project. The API and implementation are still evolving; the architecture and planned sections below include work that has not been implemented yet.
 
@@ -17,7 +28,7 @@ It is designed around a simple idea:
 
 ---
 
-## Why SessionForge?
+## Why SessionTether?
 
 JWT access tokens are convenient in distributed systems because any service can validate them without contacting a central session store.
 
@@ -49,7 +60,7 @@ Consider:
 
 If an access token is completely self-contained, every API server will continue accepting it until it expires.
 
-SessionForge solves this by separating authentication into two layers:
+SessionTether solves this by separating authentication into two layers:
 
 ```text
 Access Token
@@ -75,7 +86,7 @@ This keeps normal API requests decentralized while preserving a central point fo
                             ┌────────────────────┐
                             │    Auth Server     │
                             │                    │
-                            │  SessionForge      │
+                            │  SessionTether     │
                             │        │           │
                             │        ▼           │
                             │ Refresh Session DB │
@@ -101,7 +112,7 @@ This keeps normal API requests decentralized while preserving a central point fo
           without DB access
 ```
 
-API services do not need to query SessionForge for every request.
+API services do not need to query SessionTether for every request.
 
 Only operations involving the long-lived session state go through the authentication service.
 
@@ -137,7 +148,7 @@ Typical lifetime:
 5–15 minutes
 ```
 
-SessionForge intentionally does **not** require every API request to perform a session-store lookup.
+SessionTether intentionally does **not** require every API request to perform a session-store lookup.
 
 ---
 
@@ -181,7 +192,7 @@ This allows individual devices to be revoked without logging the user out everyw
 
 # Refresh Token Rotation
 
-SessionForge supports refresh-token rotation.
+SessionTether supports refresh-token rotation.
 
 Instead of issuing one long-lived refresh token:
 
@@ -252,7 +263,7 @@ Auth Server
 
 This indicates that two parties may possess tokens from the same refresh-token family.
 
-SessionForge can respond by revoking the entire family:
+SessionTether can respond by revoking the entire family:
 
 ```text
 family_123
@@ -271,7 +282,7 @@ The legitimate user must authenticate again.
 
 Password changes often need to invalidate existing login sessions.
 
-SessionForge supports global session invalidation:
+SessionTether supports global session invalidation:
 
 ```ts
 await sessions.revokeAllForUser(userId);
@@ -343,13 +354,13 @@ Allow / Deny
 
 This provides stronger revocation guarantees but introduces a centralized dependency into the request path.
 
-SessionForge treats this as an explicit architectural tradeoff rather than hiding it.
+SessionTether treats this as an explicit architectural tradeoff rather than hiding it.
 
 ---
 
 # Security Version
 
-An application could maintain a user-level security version. This feature is not implemented by SessionForge yet.
+An application could maintain a user-level security version. This feature is not implemented by SessionTether yet.
 
 ```text
 users
@@ -389,7 +400,7 @@ await sessions.bumpSecurityVersion(userId);
 
 Raw refresh tokens should not be stored directly in the database.
 
-SessionForge stores a cryptographic hash instead.
+SessionTether stores a cryptographic hash instead.
 
 ```text
 Client
@@ -454,7 +465,7 @@ API Server
   └── authorize request
 ```
 
-No SessionForge database lookup is required.
+No SessionTether database lookup is required.
 
 ---
 
@@ -513,9 +524,9 @@ All refresh sessions belonging to the user become invalid.
 The current core creates opaque refresh tokens, validates and rotates them, revokes sessions, lists session families, and prunes inactive families. It does not issue or validate JWT access tokens. Applications own access-token signing, HTTP handling, authentication, cookie policy, and password policy.
 
 ```ts
-import { SessionForge, SessionStatus } from "session-forge";
+import { SessionTether, SessionStatus } from "session-tether";
 
-const sessions = new SessionForge({
+const sessions = new SessionTether({
     store,
     expiryTTL: 30 * 24 * 60 * 60 * 1000,
     reuseGraceTTL: 30_000, // Default retry window after a token is consumed; 0 disables it.
@@ -531,7 +542,7 @@ const refreshToken = await sessions.createSession({
 });
 ```
 
-`createSession` stores a hash of a newly generated opaque token and returns the raw token once. `userId` is typed as a Node.js `UUID`.
+`createSession` stores a hash of a newly generated opaque token and returns the raw token once. Both SQL adapters commit the family and initial token in one transaction, rolling back both writes if either insert fails. `userId` is typed as a Node.js `UUID`.
 
 ### Validate and rotate
 
@@ -596,13 +607,13 @@ The active result contains `{ tokenHash, sessionName }` summaries. The all-sessi
 
 # Storage Adapters
 
-SessionForge is intended to keep persistence separate from session semantics.
+SessionTether is intended to keep persistence separate from session semantics.
 
 Currently implemented adapters:
 
 ```text
-session-forge/sqlite
-session-forge/postgres
+session-tether/sqlite
+session-tether/postgres
 ```
 
 Interface:
@@ -620,7 +631,7 @@ interface SessionStore {
 }
 ```
 
-The exported `SessionStore` type in `src/type.ts` is authoritative for exact input and result types. Applications can implement their own adapters. SQLite uses `createSQLiteSessionTables(db)` to create missing tables; schema upgrades remain the application's responsibility. Both SQL adapters conditionally consume an unconsumed predecessor and insert its replacement in one transaction using the database default isolation. A failed replacement rolls back consumption. A losing attempt raises `TokenAlreadyConsumedError`; Core rechecks token state and applies the grace/reuse policy. This prevents duplicate successors through this operation. Expiration and family revocation checks still precede the transaction and are not synchronized with the mutation.
+The exported `SessionStore` type in `src/type.ts` is authoritative for exact input and result types. Applications can implement their own adapters. SQLite uses `createSQLiteSessionTables(db)` to create missing tables; schema upgrades remain the application's responsibility. Both SQL adapters conditionally consume an unconsumed predecessor and insert its replacement in one transaction using the database default isolation. A failed replacement rolls back consumption. A losing attempt raises `TokenAlreadyConsumedError`; Core rechecks token state and applies the grace/reuse policy. This prevents duplicate successors through this operation. Rotation now locks an active family before consuming its token, ordering the transaction with family and user-wide revocation. Expiration is rechecked under the family lock using a fresh application-clock timestamp as the consumption decision point. At or after expiry, `TokenExpiredError` maps to `expired` without consuming the token or creating a successor. No expiration grace applies; expiry after the decision does not abort commit.
 
 ---
 
@@ -630,14 +641,14 @@ Install the optional `knex` and `pg` peers. The application owns the connection:
 
 ```ts
 import knex from 'knex';
-import { PostgresSessionStore, createPostgresSessionTables } from 'session-forge/postgres';
+import { PostgresSessionStore, createPostgresSessionTables } from 'session-tether/postgres';
 
 const db = knex({ client: 'pg', connection: process.env.DATABASE_URL });
 await createPostgresSessionTables(db);
 const store = new PostgresSessionStore(db);
 ```
 
-The PostgreSQL adapter supports the full `SessionStore` API and shares SQL and cleanup helpers with SQLite. It normalizes PostgreSQL BIGINT timestamps to numbers for grace-period checks. Rotation and cleanup use transactions with the database default isolation (normally READ COMMITTED on PostgreSQL). Conditional consumption prevents competing rotations from creating multiple successors. Expiration and family revocation checks still require synchronization with the mutation. Table setup creates missing tables without migrating existing schemas.
+The PostgreSQL adapter supports the full `SessionStore` API and shares SQL and cleanup helpers with SQLite. It normalizes PostgreSQL BIGINT timestamps to numbers for grace-period checks. Rotation and cleanup use transactions with the database default isolation (normally READ COMMITTED on PostgreSQL). Conditional consumption prevents competing rotations from creating multiple successors. Rotation is synchronized with family and user-wide revocation through a family-row write lock. Expiration is rechecked under the family lock using a fresh application-clock timestamp as the consumption decision point. At or after expiry, `TokenExpiredError` maps to `expired` without consuming the token or creating a successor. No expiration grace applies; expiry after the decision does not abort commit. Table setup creates missing tables without migrating existing schemas.
 
 Use the exported `SessionStatus` enum when checking results, for example `result.status === SessionStatus.ROTATED`. String values remain unchanged for serialization.
 
@@ -677,7 +688,7 @@ ON refresh_tokens(family_id);
 
 # Threat Model
 
-SessionForge aims to mitigate several common session-management threats.
+SessionTether aims to mitigate several common session-management threats.
 
 | Threat                         | Mitigation                      |
 | ------------------------------ | ------------------------------- |
@@ -690,7 +701,7 @@ SessionForge aims to mitigate several common session-management threats.
 | Multi-device sessions          | Independent refresh sessions    |
 | Refresh replay across services | Refresh handled centrally       |
 
-SessionForge does **not** attempt to replace:
+SessionTether does **not** attempt to replace:
 
 - password hashing
 - MFA
@@ -719,7 +730,7 @@ Long-lived credentials need revocation and compromise detection.
 
 Immediate JWT revocation requires coordination.
 
-SessionForge should expose that tradeoff rather than pretending stateless JWTs provide instant revocation.
+SessionTether should expose that tradeoff rather than pretending stateless JWTs provide instant revocation.
 
 ### Refresh tokens are sessions
 
@@ -733,9 +744,9 @@ Refresh-token rotation should make replay observable.
 
 ---
 
-# What SessionForge Is Not
+# What SessionTether Is Not
 
-SessionForge is not another JWT encoding library.
+SessionTether is not another JWT encoding library.
 
 Libraries already exist for:
 
@@ -763,7 +774,7 @@ How do I invalidate every session belonging to a user?
 How do I retain decentralized access-token validation?
 ```
 
-Those are the problems SessionForge aims to solve.
+Those are the problems SessionTether aims to solve.
 
 ---
 
@@ -814,7 +825,7 @@ Opaque random credentials are often simpler because the authentication server mu
 
 Different rotation models have different tradeoffs.
 
-SessionForge will explore:
+SessionTether will explore:
 
 ```text
 mutable session record
@@ -857,7 +868,7 @@ Auth C
 
 they must agree on refresh-session state.
 
-SessionForge will explore implementations using:
+SessionTether will explore implementations using:
 
 - relational databases
 - Redis
@@ -891,7 +902,7 @@ Central session validation
 # Example Project Structure
 
 ```text
-sessionforge/
+sessiontether/
 │
 ├── packages/
 │   ├── core/
@@ -919,7 +930,7 @@ sessionforge/
 
 # The Main Idea
 
-SessionForge is built around one architectural distinction:
+SessionTether is built around one architectural distinction:
 
 ```text
 ACCESS TOKEN
@@ -963,7 +974,7 @@ yarn client          # Shared client; start an example backend separately
 yarn client:backend  # Alias for the shared HTTP client
 ```
 
-The [SQLite example](examples/sqlite/README.md) implements the shared client's authentication and session API using Knex and SQLite. Run `yarn workspace session-forge-example-sqlite dev` and, in another terminal, `yarn workspace session-forge-example-sqlite dev:client`. The example documents database setup with `createSQLiteSessionTables`, configuration, and password-reset links.
+The [SQLite example](examples/sqlite/README.md) implements the shared client's authentication and session API using Knex and SQLite. Run `yarn workspace session-tether-example-sqlite dev` and, in another terminal, `yarn workspace session-tether-example-sqlite dev:client`. The example documents database setup with `createSQLiteSessionTables`, configuration, and password-reset links.
 
 ---
 
@@ -988,7 +999,7 @@ The SQLite adapter deletes tokens and families in one transaction. Repeating cle
 Node.js applications can import shared token and password utilities:
 
 ```ts
-import { createToken, hashToken, hashPassword, verifyPassword } from 'session-forge/utils';
+import { createToken, hashToken, hashPassword, verifyPassword } from 'session-tether/utils';
 
 const token = createToken();
 const tokenHash = hashToken(token);
@@ -999,7 +1010,7 @@ const matches = await verifyPassword(password, storedHash);
 
 `createToken` generates 32 random bytes encoded as base64url. `hashToken` hashes opaque tokens with SHA-256. Password functions use Node's scrypt with a random salt and constant-time key comparison. Store the complete returned string; verification accepts that format and returns false for malformed hashes. Password policy and authentication flows remain the application's responsibility.
 
-SessionForge provides `validateRefreshToken(token)` to check refresh-token state without rotating it, and `listActiveSessionsForUser(userId)` for families with an unconsumed, unexpired refresh token and no revocation. JWT signing and access-token issuance stay in your application.
+SessionTether provides `validateRefreshToken(token)` to check refresh-token state without rotating it, and `listActiveSessionsForUser(userId)` for families with an unconsumed, unexpired refresh token and no revocation. JWT signing and access-token issuance stay in your application.
 
 ## Status
 

@@ -1,7 +1,7 @@
 import type { TestContext } from 'node:test';
-import type { SessionStore, RefreshTokenDetails } from 'session-forge';
+import type { SessionStore, RefreshTokenDetails } from 'session-tether';
 
-// Make both callers finish preflight before either can attempt consumption.
+// Make both requests read the unused token before either can mark it as used.
 export function waitForBothRequestsToReadUnconsumedToken(
   testContext: TestContext,
   sessionStores: readonly SessionStore[],

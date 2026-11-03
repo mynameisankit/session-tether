@@ -76,7 +76,7 @@ test('router actions navigate after login and revalidate account loader after fe
   assert.deepEqual(calls.find(c => c.path === '/api/auth/login')?.body, { email: user.email, password, remember: true });
   assert.ok(states.includes('submitting'));
   assert.ok(states.includes('loading'));
-  router.getFetcher('revoke'); // Register the fetcher as useFetcher does in the mounted page.
+  router.getFetcher('revoke'); // Set up the fetcher that the page normally creates with useFetcher.
   await router.fetch('revoke', 'account', '/account', { formMethod: 'post', formData: formData({ intent: 'revokeOthers' }) });
   assert.equal(router.state.location.pathname, '/account');
   assert.equal(router.state.loaderData.account.sessions.length, 1);

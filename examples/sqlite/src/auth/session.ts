@@ -1,6 +1,6 @@
 import type { Knex } from 'knex';
 import { errors } from 'jose';
-import { createSessions, hashToken, SessionStatus } from '../session-forge.js';
+import { createSessions, hashToken, SessionStatus } from '../session-tether.js';
 import { HttpError } from '../http/error.js';
 import { accessCookie, cookieToken, SessionCookies } from './cookies.js';
 import { createAccessTokens } from './access-token.js';
@@ -69,7 +69,7 @@ export function createAuthentication(db: Knex, origin: string, secret?: Uint8Arr
         if (!(error instanceof errors.JOSEError)) throw error;
       }
     }
-    // Renewal stays on the backend: no browser retry or token-storage machinery.
+    // Refresh the session here so the browser does not need to retry the request.
     return refresh(request);
   }
 

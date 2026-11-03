@@ -9,9 +9,9 @@ import { BrandPanel } from "./brand-panel";
 export function AuthLayout({ children }: { children?: ReactNode }) {
   const location = useLocation();
   const navigation = useNavigation();
-  const title = screens[location.pathname as Screen] || "SessionForge";
+  const title = screens[location.pathname as Screen] || "SessionTether";
   useEffect(() => {
-    document.title = `${title} · SessionForge`;
+    document.title = `${title} · SessionTether`;
     document.querySelector<HTMLElement>("h1")?.focus();
   }, [location.key, title]);
   return (
@@ -31,7 +31,7 @@ export function AuthLayout({ children }: { children?: ReactNode }) {
           className={cn("mx-auto my-auto w-full max-w-sm py-12 md:py-16", location.pathname === "/account" && "max-w-md")}>
           {children ?? <Outlet />}
         </section>
-        <footer className="text-[10px] text-muted-foreground">Built with SessionForge</footer>
+        <footer className="text-[10px] text-muted-foreground">Built with SessionTether</footer>
       </main>
     </div>
   );

@@ -23,11 +23,11 @@ const result = await sessions.pruneExpiredSessions({
 
 The core computes `inactiveBefore = Date.now() - retentionTTL` and delegates pruning to the store.
 
-| Family state | SQLite cleanup behavior |
+| Family state | SQL adapter cleanup behavior |
 | --- | --- |
 | Revoked at or before cutoff | Delete family and its token history |
 | Unrevoked, all tokens expired by cutoff | Delete family and its token history |
-| Contains a token expiring after cutoff | Retain the entire family history |
+| Unrevoked, contains a token expiring after cutoff | Retain the entire family history |
 | Unrevoked with no tokens | Retain; no retention timestamp is available |
 
 Cleanup does not remove individual consumed tokens from an otherwise retained family. That history enables consumed-token replay detection.
@@ -39,7 +39,7 @@ Neither the library nor the example server starts background cleanup timers. Inv
 For the SQLite example:
 
 ```sh
-yarn workspace session-forge-example-sqlite cleanup
+yarn workspace session-tether-example-sqlite cleanup
 ```
 
 `DATABASE_PATH` selects the database; `SESSION_RETENTION_TTL` overrides retention in milliseconds. The command prints the deleted-family and deleted-token counts. Users and password-reset records remain application-owned.

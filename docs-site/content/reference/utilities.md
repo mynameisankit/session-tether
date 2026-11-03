@@ -5,7 +5,7 @@ Token and password helpers are available separately from the session manager.
 ## Token utilities
 
 ```ts
-import { createToken, hashToken } from 'session-forge/utils';
+import { createToken, hashToken } from 'session-tether/utils';
 ```
 
 ### createToken
@@ -27,8 +27,8 @@ Returns a SHA-256 hex digest. Use it for opaque-token storage, not password hash
 ## Password utilities
 
 ```ts
-import { hashPassword, verifyPassword } from 'session-forge/utils/password';
-// Also available from 'session-forge/utils'.
+import { hashPassword, verifyPassword } from 'session-tether/utils/password';
+// Also available from 'session-tether/utils'.
 ```
 
 ### hashPassword

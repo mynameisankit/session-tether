@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { hashPassword, verifyPassword } from 'session-forge/utils';
+import { hashPassword, verifyPassword } from 'session-tether/utils';
 
 test('password hashes use distinct salts and verify the original password', async () => {
   const password = 'a long password with Unicode: \u{1f512}';

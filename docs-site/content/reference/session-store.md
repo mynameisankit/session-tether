@@ -1,7 +1,7 @@
 # SessionStore
 
 ```ts
-import type { SessionStore } from 'session-forge';
+import type { SessionStore } from 'session-tether';
 ```
 
 Implement this interface to supply persistence. The following expands nested shapes for clarity and mirrors `src/type.ts`.
@@ -17,7 +17,10 @@ createSession(input: {
 }): Promise<void>;
 ```
 
-Persist the initial hash and session family. `expiresAt` is an epoch timestamp in milliseconds.
+Persist the initial hash and session family atomically. If either write fails,
+leave neither record from the attempt committed and propagate the error. Both
+SQL adapters use one transaction for these inserts. `expiresAt` is an epoch
+timestamp in milliseconds.
 
 ## Token lookup
 
@@ -49,6 +52,23 @@ consumeAndReplace(input: {
 ```
 
 Conditionally consume an unconsumed predecessor and persist its replacement in the same family and transaction. Input timestamps are milliseconds. If another rotation already consumed the token, throw the exported `TokenAlreadyConsumedError` without inserting another successor or changing the original consumption timestamp. Core rechecks token state and applies the grace/reuse policy; other database errors propagate. The return type remains `Promise<void>`.
+
+Synchronize family eligibility with both revocation methods. Throw the exported
+`SessionRevokedError` if revocation wins, leaving consumption and successor state
+unchanged. The core returns `SessionStatus.REVOKED`. SQL adapters acquire a family
+write lock with a conditional no-op update before consumption and hold it through
+commit; custom stores must provide equivalent ordering.
+
+Under that lock, read the predecessor and sample a fresh `Date.now()` as the
+consumption decision point. Reject invalid expiration or `expiresAt <= now` with
+the exported `TokenExpiredError`; Core returns `SessionStatus.EXPIRED`. Leave
+consumption, successor, and revocation state unchanged on rejection. Expiration
+after this decision does not abort commit. There is no expiration grace period.
+Persist this sample as `consumedAt` and set successor expiration to that sample
+plus the requested lifetime (`input.newExpiresAt - input.consumedAt`), so waits do
+not shorten the successor lifetime or reuse grace. Input timestamps describe the
+requested lifetime, not a trusted eligibility time. SQL adapters use the
+application clock; keep clocks synchronized across application instances.
 
 ## Revocation
 
@@ -84,4 +104,18 @@ pruneSessionFamilies(inactiveBefore: number): Promise<{
 
 Delete families revoked by the cutoff, or unrevoked families whose tokens have all expired by the cutoff. Preserve entire histories for retained families. The cutoff is epoch milliseconds; the core subtracts the retention duration before calling this method.
 
-The root entry point exports `SessionStore`, but not the individual `RefreshTokenDetails`, `SessionSummary`, or `PruneResult` names from `src/type.ts`.
+The root entry point exports all four store-related types:
+
+```ts
+import type {
+  SessionStore,
+  RefreshTokenDetails,
+  SessionSummary,
+  PruneResult,
+} from 'session-tether';
+```
+
+`RefreshTokenDetails` is the token-lookup result, `SessionSummary` is an active
+family summary, and `PruneResult` contains cleanup counts. Implementing the type
+signatures alone does not establish the concurrency contract; see
+[custom stores](../guide/custom-stores).

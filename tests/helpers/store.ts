@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import type { SessionStore } from 'session-forge';
+import type { SessionStore } from 'session-tether';
 
 export function createTestStore(overrides: Partial<SessionStore> = {}): SessionStore {
   const unexpectedOperation = async (): Promise<never> => assert.fail('Unexpected store operation');

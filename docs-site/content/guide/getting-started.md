@@ -1,5 +1,7 @@
 # Quick start
 
+SessionTether currently exports the `SessionTether` class.
+
 Set up a persistent refresh-session store and create your first session.
 
 ## 1. Prepare the library
@@ -7,13 +9,24 @@ Set up a persistent refresh-session store and create your first session.
 For this repository, use Node.js 24+ and Yarn 4:
 
 ```sh
-git clone https://github.com/mynameisankit/session-forge.git
-cd session-forge
+git clone https://github.com/mynameisankit/session-forge.git session-tether
+cd session-tether
 yarn install
 yarn build
 ```
 
-The package name is `session-forge`. Public entry points are `session-forge`, `session-forge/sqlite`, `session-forge/postgres`, `session-forge/utils`, and `session-forge/utils/password`. Package-registry availability is not established by this repository; the commands above build the local source.
+The package name is `session-tether`. Public entry points are `session-tether`, `session-tether/sqlite`, `session-tether/postgres`, `session-tether/utils`, and `session-tether/utils/password`. Package-registry availability is not established by this repository; the commands above build the local source.
+
+### Migrating from SessionForge
+
+Replace imports from `session-forge` with `session-tether`, including adapter and
+utility subpaths, and replace the `SessionForge` class with `SessionTether`.
+Example workspace commands now use `session-tether-example-client` and
+`session-tether-example-sqlite`.
+
+The SQLite example's cookie names and JWT issuer/audience identifiers changed;
+sign in again after updating. PostgreSQL integration tests now use
+`SESSION_TETHER_POSTGRES_TEST_URL`.
 
 ## 2. Initialize SQLite
 
@@ -21,11 +34,11 @@ SQLite support uses the optional `knex` and `sqlite3` peer dependencies, already
 
 ```ts
 import knex from 'knex';
-import { SessionForge, SessionStatus } from 'session-forge';
+import { SessionTether, SessionStatus } from 'session-tether';
 import {
   SQLiteSessionStore,
   createSQLiteSessionTables,
-} from 'session-forge/sqlite';
+} from 'session-tether/sqlite';
 
 const db = knex({
   client: 'sqlite3',
@@ -37,9 +50,10 @@ const db = knex({
 await db.raw('PRAGMA foreign_keys = ON');
 await createSQLiteSessionTables(db);
 
-const sessions = new SessionForge({
+const sessions = new SessionTether({
   store: new SQLiteSessionStore(db),
   expiryTTL: 30 * 24 * 60 * 60 * 1000,
+  reuseGraceTTL: 30_000,
 });
 ```
 
@@ -74,6 +88,11 @@ if (result.status === SessionStatus.ROTATED) {
   // Replace the client's previous refresh credential.
   const nextRefreshToken = result.refreshToken;
   // Issue your own access token for result.userId.
+} else if (result.status === SessionStatus.GRACE) {
+  // Your application may renew access for result.userId.
+  // Do not clear or replace the refresh credential: no new one is returned.
+} else {
+  // End renewal and require authentication again.
 }
 ```
 
@@ -82,7 +101,7 @@ Handle `missing`, `revoked`, `consumed`, and `expired` results as unsuccessful r
 A retry of an already-rotated token within the default 30-second window returns `{ status: SessionStatus.GRACE, userId }`. It does not issue another replacement; preserve the credential from the successful rotation. Configure `reuseGraceTTL` in milliseconds, or set it to `0` for immediate consumed-token rejection. Reuse at or after the boundary revokes the family.
 
 ::: warning Concurrent refresh
-Both SQL adapters conditionally consume and replace a token in one transaction. Competing rotations create at most one successor, and Core applies grace/reuse policy to a losing attempt. Expiration and family revocation checks still precede the mutation. See [token lifecycle](./token-lifecycle#concurrent-requests).
+Both SQL adapters conditionally consume and replace a token in one transaction. Competing rotations create at most one successor, and Core applies grace/reuse policy to a losing attempt. Family revocation is rechecked under a write lock held through rotation; expiration is rechecked at the locked consumption decision point. See [token lifecycle](./token-lifecycle#concurrent-requests).
 :::
 
 ## 5. Revoke a session
@@ -99,4 +118,4 @@ if (active[0]) {
 await sessions.revokeAllSessionsForUser(userId);
 ```
 
-Already-issued stateless access tokens remain valid until their own expiration. Continue with the [API reference](../reference/session-forge) for method signatures and return values.
+Already-issued stateless access tokens remain valid until their own expiration. Continue with the [API reference](../reference/session-tether) for method signatures and return values.

@@ -5,14 +5,13 @@
 !.yarn/sdks
 !.yarn/versions
 
-# Whether you use PnP or not, the node_modules folder is often used to store
-# build artifacts that should be gitignored
+# Keep installed dependencies and build output out of Git.
 node_modules
 /dist/
 
-# Swap the comments on the following lines if you wish to use zero-installs
-# In that case, don't forget to run `yarn config set enableGlobalCache false`!
-# Documentation here: https://yarnpkg.com/features/caching#zero-installs
+# To use Yarn Zero-Installs, uncomment !.yarn/cache and comment out .pnp.* below.
+# Also run `yarn config set enableGlobalCache false`.
+# Setup guide: https://yarnpkg.com/features/caching#zero-installs
 
 #!.yarn/cache
 .pnp.*

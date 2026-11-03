@@ -1,7 +1,7 @@
 import { randomUUID, type UUID } from 'node:crypto';
 import type { Knex } from 'knex';
 import { HttpError } from '../http/error.js';
-import { hashPassword, verifyPassword } from '../session-forge.js';
+import { hashPassword, verifyPassword } from '../session-tether.js';
 
 export interface UserRow {
   id: UUID;
@@ -32,7 +32,8 @@ export function createAccounts(db: Knex) {
 
     async login(email: string, password: string): Promise<UserRow> {
       const user = await db<UserRow>('users').where('email', email).first();
-      // Unknown accounts still perform password derivation.
+      // Check a dummy hash if the account is missing, so a failed login still
+      // does the expensive password check.
       const valid = await verifyPassword(password, user?.password_hash ?? `${'0'.repeat(32)}:${'0'.repeat(128)}`);
       if (!user || !valid) throw new HttpError(401, 'Incorrect email or password.');
       return user;
