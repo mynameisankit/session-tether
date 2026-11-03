@@ -12,6 +12,10 @@
       "types": "./dist/adapters/sqlite/index.d.ts",
       "import": "./dist/adapters/sqlite/index.js"
     },
+    "./postgres": {
+      "types": "./dist/adapters/postgres/index.d.ts",
+      "import": "./dist/adapters/postgres/index.js"
+    },
     "./utils": {
       "types": "./dist/utils.d.ts",
       "import": "./dist/utils.js"
@@ -28,25 +32,35 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "yarn build && node --test tests/*.test.mjs",
+    "lint": "oxlint --deny-warnings .",
+    "test": "yarn build && yarn typecheck:tests && node --import tsx --test tests/*.test.ts",
     "client": "yarn workspace session-forge-example-client dev",
-    "client:backend": "yarn workspace session-forge-example-client dev:backend"
+    "client:backend": "yarn workspace session-forge-example-client dev:backend",
+    "typecheck:tests": "tsc -p tsconfig.tests.json"
   },
   "workspaces": [
     "examples/*"
   ],
   "devDependencies": {
     "@types/node": "^26.6.4",
+    "@types/pg": "^8",
     "knex": "^3.3.0",
+    "oxlint": "^1.90.0",
+    "pg": "^8.23.1",
     "sqlite3": "^6.0.1",
+    "tsx": "^4.23.15",
     "typescript": "^7.0.2"
   },
   "peerDependencies": {
     "knex": "^3.3.0",
+    "pg": "^8.23.1",
     "sqlite3": "^6.0.1"
   },
   "peerDependenciesMeta": {
     "knex": {
+      "optional": true
+    },
+    "pg": {
       "optional": true
     },
     "sqlite3": {

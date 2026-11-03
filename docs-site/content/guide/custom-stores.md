@@ -13,7 +13,7 @@ function createSessions(store: SessionStore) {
 }
 ```
 
-SQLite is the only included adapter. PostgreSQL, MongoDB, Redis, and memory implementations remain outside the current package.
+SQLite and [PostgreSQL](./postgres) adapters are included. MongoDB, Redis, and memory implementations remain outside the current package.
 
 ## Preserve family semantics
 
@@ -31,9 +31,9 @@ Expiration enters the store as epoch milliseconds and comes back from `findToken
 
 ## Define concurrency behavior
 
-An adapter should make consume-and-replace atomic if it needs to guarantee a single successful rotation. The current core validates before invoking the store, and `consumeAndReplace()` returns `Promise<void>` with no structured conflict result. Handle ineligible or racing mutations deliberately and document error behavior for your application.
+An adapter must make consumption exclusive and commit it atomically with successor insertion. `consumeAndReplace()` returns `Promise<void>` and must throw the exported `TokenAlreadyConsumedError` when another rotation has already consumed the predecessor. Core rechecks state and applies grace/reuse policy to that conflict; other errors propagate.
 
-The SQLite adapter is useful as a schema and query reference, but its rotation is not a concurrency-safe template.
+The included SQL adapters use conditional consumption and transactional insertion to prevent duplicate successors. They do not yet synchronize expiration and family revocation checks with the mutation.
 
 ## Cleanup invariants
 

@@ -1,8 +1,11 @@
+import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import test from 'node:test';
 import { createMemoryRouter } from 'react-router';
+import type { ActionFeedback } from '../src/routes/forms.ts';
+import { routeArgs, formData } from './helpers/router.ts';
 import { httpClient } from '../src/api/http-client.ts';
 import { loginAction } from '../src/routes/login.ts';
 import { registerAction } from '../src/routes/register.ts';
@@ -11,12 +14,12 @@ import { forgotPasswordAction, resendResetAction, resetPasswordAction, changePas
 
 const user = { name: 'Alex', email: 'alex@example.com' };
 const password = 'example password';
-const args = (path, values) => ({ request: new Request(`http://client${path}`, {
+const args = (path: string, values: Record<string, string>) => routeArgs(new Request(`http://client${path}`, {
   method: 'POST', body: new URLSearchParams(values),
-}) });
+}));
 
-async function fixture(t) {
-  const calls = [];
+async function fixture(t: TestContext) {
+  const calls: { path?: string; method?: string; body: unknown }[] = [];
   let sessions = [{ id: 'current', current: true }, { id: 'other', current: false }];
   let signedIn = false;
   const server = createServer((request, response) => {
@@ -39,11 +42,16 @@ async function fixture(t) {
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
   const oldURL = httpClient.defaults.baseURL;
-  httpClient.defaults.baseURL = `http://127.0.0.1:${server.address().port}/api`;
+  httpClient.defaults.baseURL = `http://127.0.0.1:${address.port}/api`;
   t.after(async () => {
     httpClient.defaults.baseURL = oldURL;
-    await new Promise(resolve => { server.close(resolve); server.closeAllConnections(); });
+    await new Promise<void>((resolve, reject) => {
+      server.close(error => error ? reject(error) : resolve());
+      server.closeAllConnections();
+    });
   });
   return { calls };
 }
@@ -55,45 +63,55 @@ test('router actions navigate after login and revalidate account loader after fe
     { id: 'account', path: '/account', loader: accountLoader, action: accountAction },
   ], { initialEntries: ['/login'] });
   t.after(() => router.dispose());
-  const states = [];
-  let feedback;
+  const states: string[] = [];
+  let feedback: ActionFeedback | undefined;
   router.subscribe(state => {
     states.push(state.navigation.state);
-    if (state.fetchers.get('revoke')?.data) feedback = state.fetchers.get('revoke').data;
+    const fetcher = state.fetchers.get('revoke');
+    if (fetcher?.data) feedback = fetcher.data;
   });
-  await router.navigate('/login', { formMethod: 'post', formData: new URLSearchParams({ email: user.email, password, remember: 'on' }) });
+  await router.navigate('/login', { formMethod: 'post', formData: formData({ email: user.email, password, remember: 'on' }) });
   assert.equal(router.state.location.pathname, '/account');
   assert.equal(router.state.loaderData.account.sessions.length, 2);
-  assert.deepEqual(calls.find(c => c.path === '/api/auth/login').body, { email: user.email, password, remember: true });
+  assert.deepEqual(calls.find(c => c.path === '/api/auth/login')?.body, { email: user.email, password, remember: true });
   assert.ok(states.includes('submitting'));
   assert.ok(states.includes('loading'));
   router.getFetcher('revoke'); // Register the fetcher as useFetcher does in the mounted page.
-  await router.fetch('revoke', 'account', '/account', { formMethod: 'post', formData: new URLSearchParams({ intent: 'revokeOthers' }) });
+  await router.fetch('revoke', 'account', '/account', { formMethod: 'post', formData: formData({ intent: 'revokeOthers' }) });
   assert.equal(router.state.location.pathname, '/account');
   assert.equal(router.state.loaderData.account.sessions.length, 1);
+  assert.ok(feedback);
   assert.equal(feedback.message, 'All other devices signed out.');
-  await router.fetch('logout', 'account', '/account', { formMethod: 'post', formData: new URLSearchParams({ intent: 'logout' }) });
+  await router.fetch('logout', 'account', '/account', { formMethod: 'post', formData: formData({ intent: 'logout' }) });
   assert.equal(router.state.location.pathname, '/login');
 });
 
 test('mismatched password confirmation does not reach the backend', async t => {
   const { calls } = await fixture(t);
   const result = await registerAction(args('/register', { name: user.name, email: user.email, password, confirmPassword: 'different' }));
-  assert.match(result.error, /passwords don’t match/);
+  assert.ok(!(result instanceof Response));
+  assert.match(result.error ?? '', /passwords don’t match/);
   assert.equal(calls.length, 0);
 });
 
 test('registration and password routes send their fields and return navigation or feedback', async t => {
   const { calls } = await fixture(t);
   const registered = await registerAction(args('/register', { name: user.name, email: user.email, password, confirmPassword: password }));
+  assert.ok(registered instanceof Response);
   assert.equal(registered.headers.get('Location'), '/account');
   const forgot = await forgotPasswordAction(args('/forgot', { email: user.email }));
-  assert.equal(new URL(forgot.headers.get('Location'), 'http://client').searchParams.get('email'), user.email);
-  assert.match((await resendResetAction(args('/reset-sent', { email: user.email }))).message, /new reset link/);
+  assert.ok(forgot instanceof Response);
+  const resetSentLocation = forgot.headers.get('Location');
+  assert.ok(resetSentLocation);
+  assert.equal(new URL(resetSentLocation, 'http://client').searchParams.get('email'), user.email);
+  const resent = await resendResetAction(args('/reset-sent', { email: user.email }));
+  assert.match(resent.message ?? '', /new reset link/);
   const reset = await resetPasswordAction(args('/reset', { token: 'reset-token', password, confirmPassword: password }));
+  assert.ok(reset instanceof Response);
   assert.equal(reset.headers.get('Location'), '/reset-done');
   const changed = await changePasswordAction(args('/change-password', { currentPassword: 'old password', password, confirmPassword: password }));
+  assert.ok(changed instanceof Response);
   assert.equal(changed.headers.get('Location'), '/account');
-  assert.deepEqual(calls.find(c => c.path === '/api/auth/reset-password').body, { token: 'reset-token', password });
-  assert.deepEqual(calls.find(c => c.path === '/api/auth/change-password').body, { currentPassword: 'old password', password });
+  assert.deepEqual(calls.find(c => c.path === '/api/auth/reset-password')?.body, { token: 'reset-token', password });
+  assert.deepEqual(calls.find(c => c.path === '/api/auth/change-password')?.body, { currentPassword: 'old password', password });
 });

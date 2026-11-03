@@ -34,6 +34,9 @@ export interface SessionStore {
 
   findToken(tokenHash: string): Promise<RefreshTokenDetails | null>;
 
+  /** Atomically consume an unconsumed token and insert its successor.
+   * Throw TokenAlreadyConsumedError if another rotation already consumed it.
+   */
   consumeAndReplace(input: { oldTokenHash: string, newTokenHash: string, newExpiresAt: number, consumedAt: number }): Promise<void>;
 
   revokeSession(tokenHash: string): Promise<void>;

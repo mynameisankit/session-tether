@@ -48,7 +48,7 @@ consumeAndReplace(input: {
 }): Promise<void>;
 ```
 
-Mark the previous token consumed and persist the replacement in the same family. Input timestamps are milliseconds. The interface does not specify a structured concurrency-conflict result.
+Conditionally consume an unconsumed predecessor and persist its replacement in the same family and transaction. Input timestamps are milliseconds. If another rotation already consumed the token, throw the exported `TokenAlreadyConsumedError` without inserting another successor or changing the original consumption timestamp. Core rechecks token state and applies the grace/reuse policy; other database errors propagate. The return type remains `Promise<void>`.
 
 ## Revocation
 

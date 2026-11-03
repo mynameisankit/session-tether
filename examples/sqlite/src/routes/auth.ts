@@ -2,7 +2,7 @@ import type { RouteObject } from 'react-router';
 import type { Knex } from 'knex';
 import { createAccounts } from '../auth/accounts.js';
 import type { Authentication } from '../auth/session.js';
-import { publicUser } from '../auth/user.js';
+import { publicUser } from '../auth/accounts.js';
 import { HttpError } from '../http/error.js';
 import { readBody, requireMethod } from '../http/request.js';
 import { json } from '../http/response.js';

@@ -1,7 +1,6 @@
 import type { RouteObject } from 'react-router';
 import type { Knex } from 'knex';
-import { changePassword } from '../auth/password-change.js';
-import { createPasswordReset } from '../auth/password-reset.js';
+import { changePassword, createPasswordReset } from '../auth/passwords.js';
 import type { Authentication } from '../auth/session.js';
 import { readBody, requireMethod } from '../http/request.js';
 import { json } from '../http/response.js';

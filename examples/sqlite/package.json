@@ -16,7 +16,7 @@
     "typecheck": "yarn workspace session-forge build && tsc -p tsconfig.json --noEmit",
     "dev": "yarn build && node --watch dist/server.js",
     "start": "node dist/server.js",
-    "test": "yarn build && node --test tests/*.test.mjs",
+    "test": "yarn build && yarn workspace session-forge typecheck:tests && node --import tsx --test tests/*.test.ts",
     "cleanup": "yarn build && node dist/cleanup.js",
     "dev:client": "yarn workspace session-forge-example-client dev:sqlite"
   },

@@ -3,10 +3,10 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { openDatabase } from '../dist/database.js';
-import { initializeDatabase } from '../dist/schema.js';
-import { SessionForge } from '../../../dist/index.js';
-import { SQLiteSessionStore, createSQLiteSessionTables } from '../../../dist/adapters/sqlite/index.js';
+import { openDatabase } from '../src/database.ts';
+import { initializeDatabase } from '../src/schema.ts';
+import { SessionForge } from '../../../src/index.ts';
+import { SQLiteSessionStore, createSQLiteSessionTables } from '../../../src/adapters/sqlite/index.ts';
 
 test('schema is repeatable, sessions persist, and initial tokens have a future expiry', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'session-forge-'));

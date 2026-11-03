@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { openDatabase } from '../dist/database.js';
-import { SessionForge } from '../../../dist/index.js';
-import { SQLiteSessionStore } from '../../../dist/adapters/sqlite/index.js';
+import { openDatabase } from '../src/database.ts';
+import { SessionForge } from '../../../src/index.ts';
+import { SQLiteSessionStore } from '../../../src/adapters/sqlite/index.ts';
 
 test('active listing excludes revoked, consumed, expired and other-user families without duplicates', async () => {
   const db = await openDatabase(':memory:');
@@ -20,7 +20,7 @@ test('active listing excludes revoked, consumed, expired and other-user families
     await store.consumeAndReplace({ oldTokenHash: 'rotated', newTokenHash: 'replacement', newExpiresAt: Date.now() + 60000, consumedAt: Date.now() });
     // EXISTS returns the family once even if incomplete concurrency handling allowed two active tokens.
     await db('refresh_tokens').insert({ token_hash: 'duplicate', family_id: 'active', consumedAt: null, expiresAt: new Date(Date.now() + 60000).toISOString() });
-    const queries = [];
+    const queries: string[] = [];
     db.on('query', query => queries.push(query.sql));
     const active = await sessions.listActiveSessionsForUser(userId);
     assert.deepEqual(active.map(s => s.sessionName).sort(), ['active', 'rotated']);

@@ -1,32 +1,46 @@
 import { UUID } from 'node:crypto';
 import { SessionStore } from './type.js';
 import { createToken, hashToken } from './utils.js';
+import { SessionStatus } from './status.js';
+import { isWithinReuseGrace, isTokenExpired } from './helpers/session.js';
+import { TokenAlreadyConsumedError } from './errors.js';
 
 interface SessionForgeParams {
   readonly store: SessionStore;
   readonly expiryTTL: number;
+  readonly reuseGraceTTL?: number;
 }
 
-type Status = { status: 'missing' }
-  | { status: 'revoked' }
-  | { status: 'consumed' }
-  | { status: 'expired' };
+const DEFAULT_REUSE_GRACE_TTL = 30_000;
+
+type Status = { status: SessionStatus.MISSING }
+  | { status: SessionStatus.REVOKED }
+  | { status: SessionStatus.CONSUMED }
+  | { status: SessionStatus.EXPIRED };
 
 type RotationResult =
-  | { status: 'rotated', refreshToken: string, userId: UUID }
+  | { status: SessionStatus.ROTATED, refreshToken: string, userId: UUID }
+  | { status: SessionStatus.GRACE, userId: UUID }
   | Status;
 
 type ValidationResult =
-  | { status: 'valid', userId: UUID, familyId: string }
+  | { status: SessionStatus.VALID, userId: UUID, familyId: string }
   | Status;
+
+type TokenCheckResult = ValidationResult | { status: SessionStatus.GRACE, userId: UUID, familyId: string };
 
 export class SessionForge {
   readonly store: SessionStore;
   readonly expiryTTL: number;
+  readonly reuseGraceTTL: number;
 
-  constructor({ store, expiryTTL }: SessionForgeParams) {
+  constructor({ store, expiryTTL, reuseGraceTTL = DEFAULT_REUSE_GRACE_TTL }: SessionForgeParams) {
+    if (!Number.isSafeInteger(reuseGraceTTL) || reuseGraceTTL < 0) {
+      throw new RangeError('reuseGraceTTL must be a non-negative integer in milliseconds.');
+    }
     this.store = store;
     this.expiryTTL = expiryTTL;
+    this.reuseGraceTTL = reuseGraceTTL;
   }
 
   async createSession(input: { userId: UUID, sessionName?: string }) {
@@ -44,37 +58,51 @@ export class SessionForge {
   }
 
   async validateRefreshToken(refreshToken: string): Promise<ValidationResult> {
+    const result = await this.checkRefreshToken(refreshToken);
+    if (result.status === SessionStatus.GRACE) {
+      return { status: SessionStatus.VALID, userId: result.userId, familyId: result.familyId };
+    }
+    return result;
+  }
+
+  private async checkRefreshToken(refreshToken: string): Promise<TokenCheckResult> {
     const hashedRefreshToken = hashToken(refreshToken);
 
     const tokenDetails = await this.store.findToken(hashedRefreshToken);
 
     if (!tokenDetails) {
-      return { status: 'missing' };
+      return { status: SessionStatus.MISSING };
     }
 
     const { family, consumedAt, expiresAt } = tokenDetails;
+    const now = Date.now();
 
     if (family.revokedAt !== null) {
-      return { status: 'revoked' };
+      return { status: SessionStatus.REVOKED };
     }
 
-    if (consumedAt !== null) {
+    const withinGrace = isWithinReuseGrace(consumedAt, now, this.reuseGraceTTL);
+
+    if (consumedAt !== null && !withinGrace) {
       await this.store.revokeSession(family.tokenHash);
-      return { status: 'consumed' };
+      return { status: SessionStatus.CONSUMED };
     }
 
-    const expiration = new Date(expiresAt).getTime();
-    if (!Number.isFinite(expiration) || expiration <= Date.now()) {
-      return { status: 'expired' };
+    if (isTokenExpired(expiresAt, now)) {
+      return { status: SessionStatus.EXPIRED };
     }
 
-    return { status: 'valid', userId: family.userId, familyId: family.tokenHash };
+    return { status: withinGrace ? SessionStatus.GRACE : SessionStatus.VALID, userId: family.userId, familyId: family.tokenHash };
   }
 
   async rotateRefreshToken(refreshToken: string): Promise<RotationResult> {
-    const validation = await this.validateRefreshToken(refreshToken);
+    const validation = await this.checkRefreshToken(refreshToken);
 
-    if (validation.status !== 'valid') return validation;
+    if (validation.status === SessionStatus.GRACE) {
+      return { status: SessionStatus.GRACE, userId: validation.userId };
+    }
+
+    if (validation.status !== SessionStatus.VALID) return validation;
 
     const hashedRefreshToken = hashToken(refreshToken);
     const now = Date.now();
@@ -82,14 +110,24 @@ export class SessionForge {
     const newRefreshToken = createToken();
     const hashedNewRefreshToken = hashToken(newRefreshToken);
 
-    await this.store.consumeAndReplace({
-      oldTokenHash: hashedRefreshToken,
-      newTokenHash: hashedNewRefreshToken,
-      newExpiresAt: now + this.expiryTTL,
-      consumedAt: now
-    });
+    try {
+      await this.store.consumeAndReplace({
+        oldTokenHash: hashedRefreshToken,
+        newTokenHash: hashedNewRefreshToken,
+        newExpiresAt: now + this.expiryTTL,
+        consumedAt: now
+      });
+    } catch (error) {
+      if (!(error instanceof TokenAlreadyConsumedError)) throw error;
+      const current = await this.checkRefreshToken(refreshToken);
+      if (current.status === SessionStatus.GRACE) {
+        return { status: SessionStatus.GRACE, userId: current.userId };
+      }
+      if (current.status !== SessionStatus.VALID) return current;
+      throw error;
+    }
 
-    return { status: 'rotated', refreshToken: newRefreshToken, userId: validation.userId };
+    return { status: SessionStatus.ROTATED, refreshToken: newRefreshToken, userId: validation.userId };
   }
 
   async revokeSession(refreshToken: string) {

@@ -72,7 +72,7 @@ yarn workspace session-forge-example-client build
 yarn workspace session-forge-example-client preview
 ```
 
-All builds use HTTP. `build:sqlite` selects the SQLite example label. Public settings are selected at build time. Preview uses the same proxy configuration, but a deployed site needs its host to route `/api` to the backend and serve `index.html` for client-side routes such as `/reset`. Tests use Node's built-in runner and TypeScript stripping (Node 22.18+ or 24+).
+All builds use HTTP. `build:sqlite` selects the SQLite example label. Public settings are selected at build time. Preview uses the same proxy configuration, but a deployed site needs its host to route `/api` to the backend and serve `index.html` for client-side routes such as `/reset`. Tests are TypeScript, checked with the repository's `tsconfig.tests.json`, and run through Node's built-in runner with `tsx`.
 
 ## Structure
 

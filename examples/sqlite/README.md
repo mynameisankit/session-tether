@@ -27,14 +27,15 @@ If `sqlite3` reports a missing native binding, run `yarn rebuild sqlite3` and in
 
 - Registration signs in immediately. Passwords use `hashPassword` and `verifyPassword` from `session-forge/utils`; session tokens are stored as SHA-256 hashes.
 - Login creates a session. Remember me persists its cookie for 30 days; otherwise it is a browser-session cookie. Both have a 30-day server-side lifetime.
-- Login and registration set two HttpOnly, SameSite=Lax cookies: a five-minute HS256 JWT access token and a SessionForge opaque refresh token. JWT signing/verification uses `jose` in the example backend; the core library has no JWT dependency.
-- `/api/auth/me` verifies the access JWT without a refresh-session lookup. If the access token is absent, expired, or invalid, the backend calls `SessionForge.validateRefreshToken()` and issues a replacement access JWT. The refresh token and its absolute expiry are preserved. `POST /api/auth/refresh` performs the same renewal explicitly.
+- Login and registration set HttpOnly, SameSite=Lax cookies for a five-minute HS256 JWT access token and a SessionForge opaque refresh token. A separate HttpOnly `session_forge_remember` cookie preserves the Remember me preference across rotations. JWT signing/verification uses `jose` in the example backend; the core library has no JWT dependency.
+- `/api/auth/me` verifies the access JWT without a refresh-session lookup. If the access token is absent, expired, or invalid, the backend validates and rotates the refresh token and issues a replacement access JWT. `POST /api/auth/refresh` performs the same renewal explicitly. Successful rotation replaces the refresh cookie and gives the successor a new 30-day lifetime while preserving the family identifier and cookie persistence preference.
+- A consumed-token retry within the default 30-second grace window renews the access JWT without replacing the refresh cookie or creating another successor. Reuse at or after that boundary revokes the family and clears the browser's authentication cookies. Grace cannot recover a successor lost with an earlier response; it preserves a successor the browser has already received.
 - Family revocation blocks renewal. Already-issued access JWTs remain valid until expiry (up to five minutes). Logout clears both cookies in the current browser; password changes and resets revoke refresh sessions but cannot invalidate copies of issued JWTs immediately.
 - Session listing calls `SessionForge.listActiveSessionsForUser()`; active filtering is performed by the adapter in one query, and the example only supplies UI labels. Individual revocation checks ownership. Signing out other devices revokes their refresh sessions and preserves the current session; use Sign out to end that session.
 - A password change revokes existing sessions and creates a replacement for the current browser, matching the client's account-screen flow.
 - Forgot password returns an empty success response for valid email input. For an existing account, the backend terminal prints a development reset link instead of sending email. Links expire after 15 minutes and work once. Resetting a password revokes all the user's sessions.
 
-This is a localhost development example. Terminal reset links replace email delivery, and the adapter's rotation concurrency handling remains unimplemented. Deployed applications need HTTPS, appropriate cookies, rate limiting, and real reset delivery.
+This is a localhost development example. Terminal reset links replace email delivery. The adapter prevents duplicate successors through transactional conditional consumption; expiration and family revocation checks still require synchronization with the mutation. Deployed applications need HTTPS, appropriate cookies, rate limiting, and real reset delivery.
 
 ## Configuration
 
@@ -51,34 +52,9 @@ Set environment variables on the backend process:
 
 `CLIENT_ORIGIN` must match the browser's origin; it is used for mutation-origin checks and reset links. HTTPS origins enable Secure cookies. The server binds to `127.0.0.1`. To change the proxy target or client label, set `BACKEND_URL` and `VITE_EXAMPLE_NAME` in `examples/client/.env.local`, then restart Vite.
 
-## Database setup for library users
+## Database setup
 
-The SQLite entry point exports explicit schema setup:
-
-```ts
-import knex from 'knex';
-import { SessionForge } from 'session-forge';
-import { SQLiteSessionStore, createSQLiteSessionTables } from 'session-forge/sqlite';
-
-const db = knex({
-  client: 'sqlite3',
-  connection: { filename: './sessions.sqlite' },
-  useNullAsDefault: true,
-  pool: { min: 1, max: 1 },
-});
-
-await db.raw('PRAGMA foreign_keys = ON');
-await createSQLiteSessionTables(db);
-const sessions = new SessionForge({
-  store: new SQLiteSessionStore(db),
-  expiryTTL: 30 * 24 * 60 * 60 * 1000,
-});
-// Close the connection with await db.destroy() during shutdown.
-```
-
-Run the helper during setup, before serving requests. It creates missing `session_families` and `refresh_tokens` tables and their indexes. Repeating it preserves data; it does not alter existing tables or upgrade older schemas. Applications can call it from their own Knex migration's `up` function. Future schema changes need explicit migrations. `user_id` has no foreign key because user tables belong to the application.
-
-`src/schema.ts` uses the helper and separately creates the example's `users` and `password_resets` tables. Within this repository, `src/session-forge.ts` imports the root package's build output because the core lives at the workspace root; published consumers use the package imports shown above.
+`src/schema.ts` creates the example's `users` and `password_resets` tables and calls `createSQLiteSessionTables()` for refresh sessions. Setup preserves existing data; schema upgrades require application migrations. See the [SQLite adapter guide](../../docs-site/content/guide/sqlite.md) for library integration.
 
 ## Structure
 
@@ -87,10 +63,13 @@ Run the helper during setup, before serving requests. It creates missing `sessio
 - `src/config.ts`: environment settings and expiration durations.
 - `src/database.ts`: opens the SQLite connection.
 - `src/schema.ts`: creates the example's tables and calls SessionForge's schema helper.
-- `src/session-forge.ts`: constructs SessionForge with its SQLite adapter.
+- `src/session-forge.ts`: constructs SessionForge and bridges imports from the root workspace build.
 - `src/http/`: Node HTTP transport, request parsing, input validation, responses and errors.
 - `src/routes/`: React Router loaders/actions that call authentication and session services.
-- `src/auth/`: accounts, password hashing/change/reset, session authentication and management, cookies, token hashing and device labels.
+- `src/auth/accounts.ts`: user types, public profile mapping, registration and login.
+- `src/auth/passwords.ts`: password changes and reset links.
+- `src/auth/session.ts`: access-token authentication, refresh rotation, grace handling and sign-out.
+- Other `src/auth/` helpers handle JWTs, cookies and device labels.
 - `tests/`: HTTP integration and persistence tests.
 
 ## Cleanup
@@ -113,4 +92,4 @@ yarn workspace session-forge-example-sqlite test
 yarn workspace session-forge-example-client test
 ```
 
-Tests use real SQLite databases. They cover authentication, cookies, session ownership and revocation, password changes, reset-link expiration/reuse, origin checks, JWT issuance/expiry/renewal, and schema persistence. Concurrency guarantees are outside these tests.
+Tests are TypeScript, checked with the repository's `tsconfig.tests.json`, and run through Node's built-in runner with `tsx`. They use real SQLite databases and cover authentication, cookies, session ownership and revocation, password changes, reset-link expiration/reuse, origin checks, JWT issuance/expiry/renewal, and schema persistence. Adapter concurrency tests live in the repository's root `tests/` directory.

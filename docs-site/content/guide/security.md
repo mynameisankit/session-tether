@@ -43,4 +43,4 @@ TLS, cookie policy, CSRF/origin checks, rate limits, account authentication, aut
 
 ## Implementation boundaries
 
-The current SQLite adapter does not implement atomic rotation. There is no security-version mechanism in the core, even though the README discusses it as a possible design. See [implementation status](./status) for the full boundary.
+Both SQL adapters commit conditional consumption and replacement together, preventing duplicate successors through the adapter operation. Expiration and family revocation checks remain outside that transaction. There is no security-version mechanism in the core, even though the README discusses it as a possible design. See [implementation status](./status) for the full boundary.

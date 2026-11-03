@@ -24,13 +24,13 @@ The backend command builds and watches the compiled server. After editing TypeSc
 ## Authentication flow
 
 - Registration signs in immediately; login creates a named refresh session.
-- Two HttpOnly, SameSite=Lax cookies carry the access JWT and opaque refresh token.
+- HttpOnly, SameSite=Lax cookies carry the access JWT and opaque refresh token. A separate HttpOnly preference cookie preserves Remember me across rotations.
 - Access JWTs use `jose` and last five minutes. Refresh sessions have a 30-day server-side lifetime.
-- `/api/auth/me` verifies the JWT locally. If it needs renewal, the backend validates the refresh token and issues a new JWT.
+- `/api/auth/me` verifies the JWT locally. If it needs renewal, the backend validates and rotates the refresh token and issues a new JWT with the same family identifier.
 - `POST /api/auth/refresh` performs the same renewal explicitly.
 
-::: info Validation versus rotation
-This example renews access tokens using `validateRefreshToken()`. It preserves the refresh credential and its expiration; it does not demonstrate automatic refresh-token rotation on each renewal.
+::: info Rotation and grace
+Successful renewal replaces the refresh cookie and gives the successor a new 30-day lifetime. A consumed-token retry within the default 30-second grace window renews only the access JWT, leaving the refresh cookie untouched so it cannot overwrite the successful rotation's successor. Reuse at or after the grace boundary revokes the family and clears cookies. A lost successor cannot be recovered from its hash.
 :::
 
 ## Sessions and passwords

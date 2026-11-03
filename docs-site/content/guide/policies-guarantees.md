@@ -5,7 +5,7 @@
 SessionForge is a database-agnostic session lifecycle engine. Its architecture separates the policies governing session behavior from the atomic persistence operations needed to uphold that behavior. A storage interface alone cannot make a lifecycle transition safe.
 
 ::: warning Design requirements, not verified guarantees
-G1–G5 below describe the required correctness contract. They are not claims about the current v0.1.0 implementation. The SQLite adapter does not implement atomic rotation, the core has a fixed consumed-token revocation response rather than configurable reuse policy, and a shared concurrency conformance suite is not implemented. See [Current Implementation Gap](#current-implementation-gap).
+G1–G5 below describe the required correctness contract. The SQL adapters implement transactional conditional consumption and prevent duplicate successors through their rotation operation. Expiration and family revocation are not yet synchronized with that mutation, and a full shared concurrency conformance suite is not implemented. See [Current Implementation Gap](#current-implementation-gap).
 :::
 
 ## Policies vs. Guarantees
@@ -24,7 +24,7 @@ For example, the core may decide to rotate an eligible refresh token R1 into R2.
 
 Choosing the response to suspected reuse is a core policy decision. Making the resulting persistence atomic and consistent is an adapter responsibility. Atomic rotation does not establish that a token was stolen or prevent theft on its own.
 
-The table describes the intended separation, including policy configuration that does **not** exist today. Currently, validation of a consumed token immediately revokes its family. Policy selection, confirmed-reuse criteria, and conflict outcomes remain open design work.
+The table describes the intended separation. Currently, consumed-token retries are allowed for `reuseGraceTTL` milliseconds (default 30,000) from consumption, subject to expiration and revocation. Reuse at or after that boundary revokes the family. Setting the window to zero restores immediate revocation. Broader policy selection, confirmed-reuse criteria, and conflict outcomes remain open design work.
 
 ## Five Core Guarantees
 
@@ -130,9 +130,9 @@ Server A                    Shared adapter / database                 Server B
    |                         Core applies reuse/conflict policy          |
 ```
 
-The adapter commits at most one successor. The losing attempt receives a defined domain outcome rather than a second rotation success. SessionForge then applies its selected policy to that outcome. The exact conflict outcome and policy configuration are unresolved; this diagram does not add a new API or enum value.
+The SQL adapters commit at most one successor through conditional consumption. A losing attempt raises `TokenAlreadyConsumedError`; Core rechecks current state and returns `grace` within the configured window or enforces reuse revocation outside it. The losing attempt does not report a second rotation success.
 
-An unsuccessful concurrent rotation does **not** automatically prove credential theft. Two legitimate browser tabs, overlapping refresh requests, or a retry after a lost response can present the same token. Whether the losing attempt should trigger family revocation is a separate policy decision. Today, a consumed-token validation revokes the family, while a race passing both preflight checks has no defined conflict outcome.
+An unsuccessful concurrent rotation does **not** automatically prove credential theft. Two legitimate browser tabs, overlapping refresh requests, or a retry after a lost response can present the same token. The current policy allows consumed-token retries within grace and revokes the family outside grace, including when a conditional update loses after preflight validation.
 
 ## Guarantees vs. Limitations
 
@@ -147,19 +147,19 @@ Atomic rotation prevents inconsistent storage transitions; it does not by itself
 
 ## Current Implementation Gap
 
-The source currently checks eligibility in `SessionForge.validateRefreshToken()`, then calls `SessionStore.consumeAndReplace()`. The adapter call receives token hashes and timestamps, returns `Promise<void>`, and has no structured conflict result.
+The source checks eligibility through Core's shared token check, then calls `SessionStore.consumeAndReplace()`. The adapter call receives hashes and timestamps and returns `Promise<void>`. A consumed-token conflict is signaled by the exported `TokenAlreadyConsumedError`, which Core handles by rechecking state and applying grace/reuse policy.
 
 | Requirement or facility | Current evidence and gap |
 | --- | --- |
-| G1: at-most-once consumption | SQLite updates by token hash without a conditional unconsumed check. Concurrent preflight checks can both pass. |
-| G2: atomic rotation | SQLite consumption and successor insertion are separate statements without a rotation transaction. |
+| G1: at-most-once consumption | Both SQL adapters update only an unconsumed predecessor. Tests coordinate competing preflight reads, including separate PostgreSQL clients. |
+| G2: atomic rotation | Conditional consumption and successor insertion commit in one transaction. |
 | G3: revocation ordering | Family state is checked before mutation, without synchronization with revocation at the write boundary. |
-| G4: single successor | Distinct token hashes are unique, but there is no predecessor-successor constraint or atomic transition enforcing one successor of R1. |
-| G5: failure atomicity | A failed successor insertion can leave the prior consumption committed; rotation has no transaction spanning both writes. |
+| G4: single successor | Only the winning conditional update inserts a successor. This protects the adapter operation; there is no schema constraint preventing direct external inserts. |
+| G5: failure atomicity | A failed successor insertion rolls back consumption; regression tests inject an insertion failure and verify rollback and retry. |
 | Reject expired rotation | Core preflight rejects invalid or elapsed expiration. The adapter does not recheck expiration at the mutation boundary, so that check does not establish the required synchronized guarantee. |
-| Reuse policy configuration | Consumed-token validation immediately revokes the family. There is no configurable reuse response or confirmed-reuse classification. |
-| Domain conflict/error contract | `consumeAndReplace()` returns `Promise<void>`; storage errors propagate. Agreed race-conflict and retry outcomes are not specified. |
-| Policy validation | The constructor assigns `store` and `expiryTTL` directly. Retention validation exists for cleanup, but general policy configuration validation does not. |
+| Reuse policy configuration | `reuseGraceTTL` configures a fixed retry window from consumption; reuse outside grace revokes the family. There is no broader reuse-response selection or confirmed-reuse classification. |
+| Domain conflict/error contract | `TokenAlreadyConsumedError` triggers Core state revalidation and grace/reuse handling. Other storage errors propagate; general transient-error retry handling remains application-owned. |
+| Policy validation | The constructor validates `reuseGraceTTL` as a non-negative safe integer and assigns `store` and `expiryTTL` directly. Retention validation also exists for cleanup. |
 | Shared adapter conformance | Existing tests do not establish a shared concurrency/rollback contract suite. |
 
 The [SessionStore API](../reference/session-store) documents the current interface; it must not be read as proof that implementing its method signatures satisfies these invariants. No runtime or storage behavior is changed by this documentation.
@@ -183,10 +183,10 @@ Existing root tests cover token utilities, password utilities, cleanup cutoff de
 
 ## Open Design Questions
 
-The following questions remain unresolved. This page does not select retry handling, revocation scope, conflict types, or a database mechanism.
+The current implementation uses conditional consumption, `TokenAlreadyConsumedError`, a fixed retry grace window, and family revocation outside that window. Broader policy and conformance questions remain:
 
 1. What exactly constitutes confirmed refresh-token reuse, and how does it differ from overlap or an ambiguous retry?
-2. Should legitimate retries receive special handling?
+2. Is the configured grace window sufficient for an application's legitimate retry requirements?
 3. How should idempotent retry requests be securely bound to the original request?
 4. What revocation scope should apply after suspected reuse: token, family, user, or another boundary?
 5. How should adapters expose transaction conflicts and retriable errors as agreed domain outcomes?

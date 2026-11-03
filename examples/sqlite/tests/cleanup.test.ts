@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { openDatabase } from '../dist/database.js';
-import { SessionForge } from '../../../dist/index.js';
-import { SQLiteSessionStore } from '../../../dist/adapters/sqlite/index.js';
+import { openDatabase } from '../src/database.ts';
+import { SessionForge } from '../../../src/index.ts';
+import { SQLiteSessionStore } from '../../../src/adapters/sqlite/index.ts';
 
 const NOW = Date.UTC(2026, 9, 14);
 const DAY = 86400000;
@@ -14,7 +14,7 @@ test('cleanup applies retention to entire families and preserves active token hi
   try {
     const store = new SQLiteSessionStore(db);
     const sessions = new SessionForge({ store, expiryTTL: DAY });
-    async function family(tokenHash, expiresAt, revokedAt = null) {
+    async function family(tokenHash: string, expiresAt: number, revokedAt: number | null = null) {
       await store.createSession({ userId: USER, tokenHash, expiresAt });
       if (revokedAt !== null) await db('session_families').where('token_hash', tokenHash).update({ revoked_at: revokedAt });
     }

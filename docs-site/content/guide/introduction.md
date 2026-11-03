@@ -18,7 +18,7 @@ An access token says the authentication server trusted a user recently. A refres
 - Consumed-token replay detection that revokes the session family.
 - Per-family and per-user revocation.
 - Active-session listing and retention-based cleanup.
-- A SQLite adapter and an explicit schema setup helper.
+- SQLite and PostgreSQL adapters with explicit schema setup helpers.
 - Token utilities and scrypt password utilities.
 
 ## What your application owns
@@ -26,7 +26,7 @@ An access token says the authentication server trusted a user recently. A refres
 Your application authenticates users, issues and verifies access tokens, authorizes requests, configures cookies, and handles delivery of password-reset links. SessionForge does not issue JWTs.
 
 ::: warning Early implementation
-These docs describe the current v0.1.0 source. The README's proposed API and planned adapters are not the implemented contract. The SQLite adapter does not yet provide atomic rotation under concurrent requests. Read [implementation status](./status) before integration.
+These docs describe the current v0.1.0 source. The README's proposed API and planned adapters are not the implemented contract. Both SQL adapters use transactional conditional consumption to prevent duplicate successors. Synchronizing expiration and family revocation checks remains unfinished. Read [implementation status](./status) before integration.
 :::
 
 ## Where to start

@@ -2,8 +2,8 @@ import type { UUID } from 'node:crypto';
 import type { Knex } from 'knex';
 import { RESET_TTL } from '../config.js';
 import { HttpError } from '../http/error.js';
-import { createSessions, createToken, hashToken, hashPassword } from '../session-forge.js';
-import type { UserRow } from './user.js';
+import { createSessions, createToken, hashToken, hashPassword, verifyPassword } from '../session-forge.js';
+import type { UserRow } from './accounts.js';
 
 export function createPasswordReset(db: Knex, origin: string, onResetLink: (link: string) => void) {
   return {
@@ -29,8 +29,20 @@ export function createPasswordReset(db: Knex, origin: string, onResetLink: (link
         if (!reset) throw new HttpError(400, 'This link is invalid or has expired. Please request a new one.');
         await tx('users').where('id', reset.user_id).update({ password_hash: passwordHash });
         await tx('password_resets').where('user_id', reset.user_id).delete();
-        await createSessions(tx).sessions.revokeAllSessionsForUser(reset.user_id);
+        await createSessions(tx).revokeAllSessionsForUser(reset.user_id);
       });
     },
   };
+}
+
+export async function changePassword(db: Knex, user: UserRow, currentPassword: string, password: string): Promise<void> {
+  if (!(await verifyPassword(currentPassword, user.password_hash))) {
+    throw new HttpError(400, 'Current password is incorrect.');
+  }
+  const passwordHash = await hashPassword(password);
+  await db.transaction(async (tx) => {
+    await tx('users').where('id', user.id).update({ password_hash: passwordHash });
+    await tx('password_resets').where('user_id', user.id).delete();
+    await createSessions(tx).revokeAllSessionsForUser(user.id);
+  });
 }

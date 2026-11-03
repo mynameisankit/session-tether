@@ -513,11 +513,12 @@ All refresh sessions belonging to the user become invalid.
 The current core creates opaque refresh tokens, validates and rotates them, revokes sessions, lists session families, and prunes inactive families. It does not issue or validate JWT access tokens. Applications own access-token signing, HTTP handling, authentication, cookie policy, and password policy.
 
 ```ts
-import { SessionForge } from "session-forge";
+import { SessionForge, SessionStatus } from "session-forge";
 
 const sessions = new SessionForge({
     store,
     expiryTTL: 30 * 24 * 60 * 60 * 1000,
+    reuseGraceTTL: 30_000, // Default retry window after a token is consumed; 0 disables it.
 });
 ```
 
@@ -536,13 +537,14 @@ const refreshToken = await sessions.createSession({
 
 ```ts
 const validation = await sessions.validateRefreshToken(refreshToken);
-// { status: 'valid', userId, familyId } or status: missing | revoked | consumed | expired
+// { status: SessionStatus.VALID, userId, familyId } or status: missing | revoked | consumed | expired
 
 const result = await sessions.rotateRefreshToken(refreshToken);
-// { status: 'rotated', refreshToken: newRefreshToken, userId } or a failure status
+// { status: SessionStatus.ROTATED, refreshToken: newRefreshToken, userId },
+// { status: SessionStatus.GRACE, userId }, or a failure status
 ```
 
-The old token is marked consumed and a replacement token is added to the same family. Reuse detection revokes the family when a consumed token is presented. JWT access-token issuance is left to the application.
+The old token is marked consumed and a replacement token is added to the same family. A consumed token remains valid for retries for `reuseGraceTTL` milliseconds (default 30 seconds) after its first consumption, subject to expiration and family revocation. Rotation retries in that window return `grace` without creating another successor. Keep the replacement from the successful rotation; hashes cannot recover a lost replacement. At or after the grace boundary, consumed-token reuse revokes the family. Set `reuseGraceTTL: 0` for immediate revocation. JWT access-token issuance is left to the application.
 
 ---
 
@@ -596,10 +598,11 @@ The active result contains `{ tokenHash, sessionName }` summaries. The all-sessi
 
 SessionForge is intended to keep persistence separate from session semantics.
 
-Currently implemented adapter:
+Currently implemented adapters:
 
 ```text
 session-forge/sqlite
+session-forge/postgres
 ```
 
 Interface:
@@ -617,9 +620,28 @@ interface SessionStore {
 }
 ```
 
-The exported `SessionStore` type in `src/type.ts` is authoritative for exact input and result types. Applications can implement their own adapters. SQLite uses `createSQLiteSessionTables(db)` to create missing tables; schema upgrades remain the application's responsibility. SQLite rotation currently performs separate read/update/insert operations and is **not atomic**, so concurrent refresh handling is not yet safe.
+The exported `SessionStore` type in `src/type.ts` is authoritative for exact input and result types. Applications can implement their own adapters. SQLite uses `createSQLiteSessionTables(db)` to create missing tables; schema upgrades remain the application's responsibility. Both SQL adapters conditionally consume an unconsumed predecessor and insert its replacement in one transaction using the database default isolation. A failed replacement rolls back consumption. A losing attempt raises `TokenAlreadyConsumedError`; Core rechecks token state and applies the grace/reuse policy. This prevents duplicate successors through this operation. Expiration and family revocation checks still precede the transaction and are not synchronized with the mutation.
 
 ---
+
+### PostgreSQL setup
+
+Install the optional `knex` and `pg` peers. The application owns the connection:
+
+```ts
+import knex from 'knex';
+import { PostgresSessionStore, createPostgresSessionTables } from 'session-forge/postgres';
+
+const db = knex({ client: 'pg', connection: process.env.DATABASE_URL });
+await createPostgresSessionTables(db);
+const store = new PostgresSessionStore(db);
+```
+
+The PostgreSQL adapter supports the full `SessionStore` API and shares SQL and cleanup helpers with SQLite. It normalizes PostgreSQL BIGINT timestamps to numbers for grace-period checks. Rotation and cleanup use transactions with the database default isolation (normally READ COMMITTED on PostgreSQL). Conditional consumption prevents competing rotations from creating multiple successors. Expiration and family revocation checks still require synchronization with the mutation. Table setup creates missing tables without migrating existing schemas.
+
+Use the exported `SessionStatus` enum when checking results, for example `result.status === SessionStatus.ROTATED`. String values remain unchanged for serialization.
+
+See [PostgreSQL setup and integration tests](docs-site/content/guide/postgres.md).
 
 # SQLite Adapter Schema
 
@@ -764,7 +786,7 @@ Those are the problems SessionForge aims to solve.
 - [ ] Idle session timeout
 - [ ] Security-version support
 - [ ] Rich session metadata and device/IP details
-- [ ] PostgreSQL adapter
+- [x] PostgreSQL adapter
 - [ ] Redis adapter
 - [ ] In-memory adapter
 - [ ] Express middleware

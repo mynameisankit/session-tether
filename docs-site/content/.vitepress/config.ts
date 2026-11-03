@@ -36,6 +36,7 @@ export default defineConfig({
       ] },
       { text: 'GUIDES', items: [
         { text: 'SQLite adapter', link: '/guide/sqlite' },
+        { text: 'PostgreSQL adapter', link: '/guide/postgres' },
         { text: 'Custom stores', link: '/guide/custom-stores' },
         { text: 'Session cleanup', link: '/guide/cleanup' },
         { text: 'Example application', link: '/guide/example' },

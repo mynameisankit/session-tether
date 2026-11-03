@@ -1,8 +1,16 @@
-import { randomUUID } from 'node:crypto';
+import { randomUUID, type UUID } from 'node:crypto';
 import type { Knex } from 'knex';
 import { HttpError } from '../http/error.js';
 import { hashPassword, verifyPassword } from '../session-forge.js';
-import type { UserRow } from './user.js';
+
+export interface UserRow {
+  id: UUID;
+  name: string;
+  email: string;
+  password_hash: string;
+}
+
+export const publicUser = (user: UserRow) => ({ name: user.name, email: user.email });
 
 export function createAccounts(db: Knex) {
   return {

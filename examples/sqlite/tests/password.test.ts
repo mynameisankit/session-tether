@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { fixture } from './helpers/browser.mjs';
+import { fixture } from './helpers/browser.ts';
 
 const password = 'correct horse battery staple';
 const account = { name: 'Alex', email: 'alex@example.com', password };

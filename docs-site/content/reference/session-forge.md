@@ -1,23 +1,26 @@
 # SessionForge
 
 ```ts
-import { SessionForge } from 'session-forge';
+import { SessionForge, SessionStatus } from 'session-forge';
 ```
+
+Use the exported `SessionStatus` enum for status comparisons, such as `result.status === SessionStatus.GRACE`. Its values remain strings (`valid`, `grace`, `rotated`, `missing`, `revoked`, `consumed`, `expired`) for serialization.
 
 The core manages refresh sessions. It does not create or verify JWT access tokens. All durations below are in milliseconds.
 
 ## Constructor
 
 ```ts
-new SessionForge({ store, expiryTTL })
+new SessionForge({ store, expiryTTL, reuseGraceTTL: 30_000 })
 ```
 
 | Option | Type | Meaning |
 | --- | --- | --- |
 | `store` | `SessionStore` | Required persistence adapter |
 | `expiryTTL` | `number` | Required lifetime for new and replacement tokens |
+| `reuseGraceTTL` | `number` | Optional consumed-token retry window; defaults to 30,000 ms. Set to `0` for immediate reuse rejection. |
 
-The constructor assigns these values directly; it does not validate the lifetime. Provide a finite positive lifetime appropriate for your application. There is no default TTL.
+`reuseGraceTTL` must be a non-negative safe integer or the constructor throws `RangeError`. The constructor does not validate `expiryTTL`; provide a finite positive lifetime appropriate for your application. There is no default expiry TTL.
 
 ## createSession
 
@@ -34,29 +37,30 @@ Creates a family and initial refresh token. Returns the raw refresh-token string
 
 ```ts
 validateRefreshToken(refreshToken: string): Promise<
-  | { status: 'valid'; userId: UUID; familyId: string }
-  | { status: 'missing' }
-  | { status: 'revoked' }
-  | { status: 'consumed' }
-  | { status: 'expired' }
+  | { status: SessionStatus.VALID; userId: UUID; familyId: string }
+  | { status: SessionStatus.MISSING }
+  | { status: SessionStatus.REVOKED }
+  | { status: SessionStatus.CONSUMED }
+  | { status: SessionStatus.EXPIRED }
 >
 ```
 
-Checks existence, revocation, consumption, and expiration in that order. An invalid expiration string is treated as expired. A consumed token triggers family revocation before returning `consumed`.
+Checks existence and revocation first. A consumed token is accepted as `valid` while less than `reuseGraceTTL` milliseconds have elapsed since its original `consumedAt`, provided it has not expired. At or after that boundary, reuse revokes the family and returns `consumed`. An invalid expiration string is treated as expired. Retries do not extend the grace window or expiration.
 
 ## rotateRefreshToken
 
 ```ts
 rotateRefreshToken(refreshToken: string): Promise<
-  | { status: 'rotated'; refreshToken: string; userId: UUID }
-  | { status: 'missing' }
-  | { status: 'revoked' }
-  | { status: 'consumed' }
-  | { status: 'expired' }
+  | { status: SessionStatus.ROTATED; refreshToken: string; userId: UUID }
+  | { status: SessionStatus.GRACE; userId: UUID }
+  | { status: SessionStatus.MISSING }
+  | { status: SessionStatus.REVOKED }
+  | { status: SessionStatus.CONSUMED }
+  | { status: SessionStatus.EXPIRED }
 >
 ```
 
-Validates first, then generates and stores a replacement with expiration `now + expiryTTL`. Replace the client's credential on success. The current SQLite adapter does not guarantee atomic rotation.
+Validates first, then generates and stores a replacement with expiration `now + expiryTTL`. Replace the client's credential on `rotated`. A consumed-token retry within grace returns `grace` without another replacement or store mutation. Preserve the replacement received from the successful rotation; the store retains only hashes and cannot recover that credential if its response was lost. Both SQL adapters conditionally consume an unconsumed predecessor and insert its successor in one transaction. Only the winning update inserts a successor; an insertion failure rolls back consumption. Core catches `TokenAlreadyConsumedError` from a losing attempt, rechecks current token state, and applies the grace/reuse policy. Other storage errors propagate. Expiration and family revocation checks still precede the transaction and are not synchronized with the mutation.
 
 ## revokeSession
 
@@ -106,4 +110,4 @@ Defaults to seven days of retention. Invalid retention values throw `RangeError`
 
 ## Errors and exported types
 
-Database errors propagate as exceptions; status results are validation outcomes, not a complete error channel. The result shapes above describe the implementation; named `ValidationResult` and `RotationResult` aliases are not exported by the root entry point. The root exports `SessionForge` and the `SessionStore` type.
+Database errors propagate as exceptions; status results are validation outcomes, not a complete error channel. Core handles `TokenAlreadyConsumedError` by rechecking token state. The result shapes above describe the implementation; named `ValidationResult` and `RotationResult` aliases are not exported by the root entry point. The root exports `SessionForge`, `SessionStatus`, `TokenAlreadyConsumedError`, and the `SessionStore` type.

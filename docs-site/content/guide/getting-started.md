@@ -13,7 +13,7 @@ yarn install
 yarn build
 ```
 
-The package name is `session-forge`. Public entry points are `session-forge`, `session-forge/sqlite`, `session-forge/utils`, and `session-forge/utils/password`. Package-registry availability is not established by this repository; the commands above build the local source.
+The package name is `session-forge`. Public entry points are `session-forge`, `session-forge/sqlite`, `session-forge/postgres`, `session-forge/utils`, and `session-forge/utils/password`. Package-registry availability is not established by this repository; the commands above build the local source.
 
 ## 2. Initialize SQLite
 
@@ -21,7 +21,7 @@ SQLite support uses the optional `knex` and `sqlite3` peer dependencies, already
 
 ```ts
 import knex from 'knex';
-import { SessionForge } from 'session-forge';
+import { SessionForge, SessionStatus } from 'session-forge';
 import {
   SQLiteSessionStore,
   createSQLiteSessionTables,
@@ -44,6 +44,8 @@ const sessions = new SessionForge({
 ```
 
 `expiryTTL` is measured in **milliseconds**, not a duration string. Initialize tables before serving requests. Close the connection with `await db.destroy()` during application shutdown.
+
+For PostgreSQL setup using `PostgresSessionStore`, see the [PostgreSQL adapter guide](./postgres).
 
 ## 3. Create a session
 
@@ -68,7 +70,7 @@ The return value is the **raw refresh-token string**. Only its hash is stored. D
 ```ts
 const result = await sessions.rotateRefreshToken(refreshToken);
 
-if (result.status === 'rotated') {
+if (result.status === SessionStatus.ROTATED) {
   // Replace the client's previous refresh credential.
   const nextRefreshToken = result.refreshToken;
   // Issue your own access token for result.userId.
@@ -77,8 +79,10 @@ if (result.status === 'rotated') {
 
 Handle `missing`, `revoked`, `consumed`, and `expired` results as unsuccessful renewal. Validation and rotation can also throw database errors; these are not status results.
 
+A retry of an already-rotated token within the default 30-second window returns `{ status: SessionStatus.GRACE, userId }`. It does not issue another replacement; preserve the credential from the successful rotation. Configure `reuseGraceTTL` in milliseconds, or set it to `0` for immediate consumed-token rejection. Reuse at or after the boundary revokes the family.
+
 ::: warning Concurrent refresh
-The SQLite adapter currently consumes and replaces a token in separate statements. Avoid assuming a single winner under concurrent rotation. See [token lifecycle](./token-lifecycle#concurrent-requests).
+Both SQL adapters conditionally consume and replace a token in one transaction. Competing rotations create at most one successor, and Core applies grace/reuse policy to a losing attempt. Expiration and family revocation checks still precede the mutation. See [token lifecycle](./token-lifecycle#concurrent-requests).
 :::
 
 ## 5. Revoke a session
