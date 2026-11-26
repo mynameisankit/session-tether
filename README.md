@@ -6,17 +6,6 @@
 
 A lightweight session-management library for building **revocable authentication on top of stateless access tokens**.
 
-### Renaming from SessionForge
-
-Use the `session-tether` package and import `SessionTether` instead of
-`SessionForge`. Adapter and utility subpaths keep their structure, such as
-`session-tether/sqlite` and `session-tether/utils`. Example workspace names now
-start with `session-tether-example-`.
-
-The SQLite example uses `session_tether` cookie names and new JWT issuer/audience
-identifiers, so existing example logins require signing in again. PostgreSQL
-integration tests read `SESSION_TETHER_POSTGRES_TEST_URL`.
-
 > 🚧 **Under development:** This is an experimental project. The API and implementation are still evolving; the architecture and planned sections below include work that has not been implemented yet.
 
 The intended architecture lets applications use short-lived JWT access tokens across distributed services while maintaining centralized control over long-lived refresh sessions. The current library implements the refresh-session side; access-token issuance and validation remain application responsibilities.

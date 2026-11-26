@@ -23,7 +23,7 @@ export default defineConfig({
       { text: 'API reference', link: '/reference/session-tether', activeMatch: '/reference/' },
       { text: 'v0.1.0', items: [{ text: 'Implementation status', link: '/guide/status' }] },
     ],
-    socialLinks: [{ icon: 'github', link: 'https://github.com/mynameisankit/session-forge' }],
+    socialLinks: [{ icon: 'github', link: 'https://github.com/mynameisankit/session-tether' }],
     sidebar: [
       { text: 'GETTING STARTED', items: [
         { text: 'Introduction', link: '/guide/introduction' },

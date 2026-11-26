@@ -9,24 +9,13 @@ Set up a persistent refresh-session store and create your first session.
 For this repository, use Node.js 24+ and Yarn 4:
 
 ```sh
-git clone https://github.com/mynameisankit/session-forge.git session-tether
+git clone https://github.com/mynameisankit/session-tether.git
 cd session-tether
 yarn install
 yarn build
 ```
 
 The package name is `session-tether`. Public entry points are `session-tether`, `session-tether/sqlite`, `session-tether/postgres`, `session-tether/utils`, and `session-tether/utils/password`. Package-registry availability is not established by this repository; the commands above build the local source.
-
-### Migrating from SessionForge
-
-Replace imports from `session-forge` with `session-tether`, including adapter and
-utility subpaths, and replace the `SessionForge` class with `SessionTether`.
-Example workspace commands now use `session-tether-example-client` and
-`session-tether-example-sqlite`.
-
-The SQLite example's cookie names and JWT issuer/audience identifiers changed;
-sign in again after updating. PostgreSQL integration tests now use
-`SESSION_TETHER_POSTGRES_TEST_URL`.
 
 ## 2. Initialize SQLite
 
